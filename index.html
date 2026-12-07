@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Составление ТЗ на инженерные изыскания (XML Минстрой РФ)</title>
+    <link rel="stylesheet" href="./static/css/styles.css?v=1.2">
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <!-- Top Header -->
+    <header class="app-header">
+        <div class="header-left">
+            <div class="logo-icon"><i class="fa-solid fa-file-contract"></i></div>
+            <div class="header-titles">
+                <h1>Задание на инженерные изыскания <span class="app-version-badge">v1.1</span></h1>
+                <span class="sub-title">Формирование, импорт и экспорт в формате XML (Схема EngineeringSurveysTask-01-00)</span>
+            </div>
+        </div>
+        
+        <div class="header-actions">
+            <!-- Validation status badge / button -->
+            <button type="button" id="validationBadge" class="status-badge status-needs-check" title="Нажмите, чтобы проверить правильность заполнения">
+                <i class="fa-solid fa-spell-check"></i>
+                <span id="validationText">Проверить</span>
+            </button>
+
+            <!-- Preset buttons -->
+            <div class="btn-group">
+                <button type="button" class="btn btn-outline" id="btnPresetAreal" title="Заполнить типовым примером площадного объекта">
+                    <i class="fa-solid fa-building"></i> Пример: Площадной
+                </button>
+                <button type="button" class="btn btn-outline" id="btnPresetLinear" title="Заполнить типовым примером линейного объекта">
+                    <i class="fa-solid fa-road"></i> Пример: Линейный
+                </button>
+            </div>
+
+            <!-- Import button & hidden input (XML or 1-4 Word .docx) -->
+            <input type="file" id="fileImportInput" accept=".xml,.docx" multiple style="display: none;">
+            <button type="button" class="btn btn-secondary" id="btnImport" title="Импортировать XML-файл или 1–4 файла Word (.docx) для автосборки ТЗ">
+                <i class="fa-solid fa-file-import"></i> Импорт
+            </button>
+            <button type="button" class="btn btn-outline" id="btnAiSettings" title="Настройки ИИ (API-ключ и проверка доступных моделей)">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> ИИ
+            </button>
+
+            <!-- Preview button -->
+            <button type="button" class="btn btn-info" id="btnPreviewOfficial" title="Просмотр официальной печатной формы по XSLT">
+                <i class="fa-solid fa-eye"></i> Просмотр (XSLT)
+            </button>
+
+            <!-- Export button -->
+            <button type="button" class="btn btn-primary" id="btnExportXml" title="Скачать готовый XML файл">
+                <i class="fa-solid fa-file-export"></i> Экспорт XML
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="app-sidebar">
+            <nav class="sidebar-nav">
+                <button class="nav-item active" data-tab="tab-requisites">
+                    <span class="step-num">1</span>
+                    <span class="nav-text">Реквизиты и утверждение</span>
+                </button>
+                <button class="nav-item" data-tab="tab-object">
+                    <span class="step-num">2</span>
+                    <span class="nav-text">Сведения об объекте</span>
+                </button>
+                <button class="nav-item" data-tab="tab-initiation">
+                    <span class="step-num">3</span>
+                    <span class="nav-text">Основания и сроки</span>
+                </button>
+                <button class="nav-item" data-tab="tab-actors">
+                    <span class="step-num">4</span>
+                    <span class="nav-text">Заказчик и исполнители</span>
+                </button>
+                <button class="nav-item" data-tab="tab-purposes">
+                    <span class="step-num">5</span>
+                    <span class="nav-text">Цели, задачи, этапы</span>
+                </button>
+                <button class="nav-item" data-tab="tab-surveys">
+                    <span class="step-num">6</span>
+                    <span class="nav-text">Виды изысканий</span>
+                </button>
+                <button class="nav-item" data-tab="tab-boundaries">
+                    <span class="step-num">7</span>
+                    <span class="nav-text">Границы и координаты</span>
+                </button>
+                <button class="nav-item" data-tab="tab-natural">
+                    <span class="step-num">8</span>
+                    <span class="nav-text">Опасные процессы</span>
+                </button>
+                <button class="nav-item" data-tab="tab-requirements">
+                    <span class="step-num">9</span>
+                    <span class="nav-text">Требования к работам</span>
+                </button>
+                <button class="nav-item" data-tab="tab-documents">
+                    <span class="step-num">10</span>
+                    <span class="nav-text">Прилагаемые документы</span>
+                </button>
+                <button class="nav-item" data-tab="tab-xml">
+                    <span class="step-num"><i class="fa-solid fa-code"></i></span>
+                    <span class="nav-text">XML и предпросмотр</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="autosave-notice">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <span id="autosaveStatus">Черновик сохранен</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-ghost" id="btnClearForm" title="Очистить форму">
+                    <i class="fa-solid fa-trash-can"></i> Очистить форму
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="app-content">
+            <!-- Toast notification -->
+            <div id="toastNotification" class="toast"></div>
+
+            <!-- TAB 1: Реквизиты и утверждение -->
+            <section id="tab-requisites" class="tab-pane active">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-stamp"></i> Реквизиты документа и утверждение</h2>
+                    <p class="section-desc">Основные реквизиты задания на инженерные изыскания и сведения об утверждающем лице</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Основные параметры документа</h3>
+                    </div>
+                    <div class="card-body grid-3">
+                        <div class="form-group">
+                            <label for="reqNumber">Регистрационный номер (Шифр задания) <span class="req">*</span></label>
+                            <input type="text" id="reqNumber" class="form-control" placeholder="Например: ТЗ-2026/01-ИИ" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="reqDate">Дата составления документа <span class="req">*</span></label>
+                            <input type="date" id="reqDate" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="reqSecurityLabel">Гриф ограничения доступа <span class="req">*</span></label>
+                            <select id="reqSecurityLabel" class="form-control" required>
+                                <option value="0">Без грифа</option>
+                                <option value="1">Конфиденциально</option>
+                                <option value="2">Коммерческая тайна</option>
+                                <option value="3">Запрещается размножать и передавать третьим лицам</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="docVersionNumber">Номер версии документа <span class="req">*</span></label>
+                            <input type="number" id="docVersionNumber" class="form-control" value="1" min="1" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="docTypeCode">Код вида документа</label>
+                            <input type="text" id="docTypeCode" class="form-control" value="05.01" readonly title="Код 05.01 фиксирован схемой Минстроя">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <h3>Утверждающее лицо (Автор с ролью «Утверждено») <span class="req">*</span></h3>
+                        <button type="button" class="btn btn-outline btn-xs" id="btnEgrulAuthor" title="Заполнить реквизиты организации и руководителя из ЕГРЮЛ по ИНН, ОГРН или названию">
+                            <i class="fa-solid fa-magnifying-glass"></i> Заполнить из ЕГРЮЛ
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="grid-2">
+                            <div class="form-group">
+                                <label for="authorOrgFullName">Полное наименование организации <span class="req">*</span></label>
+                                <input type="text" id="authorOrgFullName" class="form-control" placeholder='ООО "Технический заказчик"' required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOrgShortName">Сокращенное наименование</label>
+                                <input type="text" id="authorOrgShortName" class="form-control" placeholder='ООО "Техзаказчик"'>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOrgInn">ИНН <span class="req">*</span></label>
+                                <input type="text" id="authorOrgInn" class="form-control" placeholder="10 или 12 цифр" maxlength="12" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOrgKpp">КПП <span class="req">*</span></label>
+                                <input type="text" id="authorOrgKpp" class="form-control" placeholder="9 цифр" maxlength="9" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOrgOgrn">ОГРН <span class="req">*</span></label>
+                                <input type="text" id="authorOrgOgrn" class="form-control" placeholder="13 или 15 цифр" maxlength="15" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOrgNopriz">Реестровый номер НОПРИЗ <span class="req">*</span></label>
+                                <input type="text" id="authorOrgNopriz" class="form-control" value="Не требуется" placeholder="И-025-000000000001-0001 или Не требуется">
+                            </div>
+                        </div>
+
+                        <h4 class="mt-3 mb-2"><i class="fa-solid fa-map-location-dot"></i> Адрес организации</h4>
+                        <div class="grid-3">
+                            <div class="form-group">
+                                <label for="authorRegionCode">Субъект РФ <span class="req">*</span></label>
+                                <select id="authorRegionCode" class="form-control region-select" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOktmoCode">Код ОКТМО <span class="req">*</span></label>
+                                <input type="text" id="authorOktmoCode" class="form-control" placeholder="8 или 11 цифр" value="45382000" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorOktmoName">Муниципальное образование по ОКТМО <span class="req">*</span></label>
+                                <input type="text" id="authorOktmoName" class="form-control" placeholder="муниципальный округ Тверской" value="муниципальный округ Тверской" required>
+                            </div>
+                            <div class="form-group col-span-3">
+                                <label for="authorAddressNote">Адрес (местонахождение) <span class="req">*</span></label>
+                                <input type="text" id="authorAddressNote" class="form-control" placeholder="125009, г. Москва, ул. Примерная, д. 1" required>
+                            </div>
+                        </div>
+
+                        <h4 class="mt-3 mb-2"><i class="fa-solid fa-user-check"></i> Представитель (подписант)</h4>
+                        <div class="grid-3">
+                            <div class="form-group">
+                                <label for="authorRepSurname">Фамилия <span class="req">*</span></label>
+                                <input type="text" id="authorRepSurname" class="form-control" placeholder="Иванов" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorRepName">Имя <span class="req">*</span></label>
+                                <input type="text" id="authorRepName" class="form-control" placeholder="Иван" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorRepPatronymic">Отчество</label>
+                                <input type="text" id="authorRepPatronymic" class="form-control" placeholder="Иванович">
+                            </div>
+                            <div class="form-group">
+                                <label for="authorRepPosition">Должность <span class="req">*</span></label>
+                                <input type="text" id="authorRepPosition" class="form-control" placeholder="Генеральный директор" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="authorRepEmail">Email</label>
+                                <input type="email" id="authorRepEmail" class="form-control" placeholder="director@example.com">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Согласующие лица / организации -->
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <div>
+                            <h3><i class="fa-solid fa-signature"></i> Согласующие организации и лица (роль «Согласовано»)</h3>
+                            <p class="text-muted mt-1" style="font-size: 0.85rem;">Дополнительные участники, согласующие задание (Генеральный проектировщик, Технический заказчик, Эксплуатирующая организация и др.)</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" id="btnAddAgreedAuthor">
+                                <i class="fa-solid fa-plus"></i> Добавить согласующее лицо
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="agreedAuthorsContainer">
+                            <p class="text-muted empty-notice" id="noAgreedAuthorsNotice" style="font-size: 0.9rem; text-align: center; padding: 12px 0;">Согласующие организации пока не добавлены. Если ТЗ согласуется другими участниками, нажмите «Добавить согласующее лицо».</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer">
+                    <div></div>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-object">Далее: Сведения об объекте &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 2: Сведения об объекте -->
+            <section id="tab-object" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-city"></i> Сведения об объекте капитального строительства</h2>
+                    <p class="section-desc">Тип объекта (площадной или линейный), наименование, классификация, габариты и фундаменты</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Тип и статус объекта</h3>
+                    </div>
+                    <div class="card-body grid-3">
+                        <div class="form-group">
+                            <label>Тип объекта капитального строительства <span class="req">*</span></label>
+                            <div class="radio-toggle-group">
+                                <label class="radio-label">
+                                    <input type="radio" name="objType" value="areal" checked>
+                                    <span class="radio-custom"><i class="fa-solid fa-building"></i> Площадной объект</span>
+                                </label>
+                                <label class="radio-label">
+                                    <input type="radio" name="objType" value="linear">
+                                    <span class="radio-custom"><i class="fa-solid fa-road"></i> Линейный объект</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="objStatus">Статус объекта <span class="req">*</span></label>
+                            <select id="objStatus" class="form-control" required></select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="objResponsibility">Уровень ответственности <span class="req">*</span></label>
+                            <select id="objResponsibility" class="form-control" required>
+                                <option value="нормальный">нормальный</option>
+                                <option value="повышенный">повышенный</option>
+                                <option value="пониженный">пониженный</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group col-span-3">
+                            <label for="objName">Наименование объекта капитального строительства <span class="req">*</span></label>
+                            <input type="text" id="objName" class="form-control" placeholder="Например: Производственно-логистический комплекс" required>
+                        </div>
+
+                        <div class="form-group col-span-2">
+                            <label for="objFunctionsClass">Классификатор назначения ОКС (Приказ Минстроя № 928/пр) <span class="req">*</span></label>
+                            <div class="classifier-combobox-wrapper" id="classifierWrapper">
+                                <div class="classifier-input-group">
+                                    <input type="text" id="objFunctionsClass" class="form-control" value="02.01.001.001" placeholder="Формат: XX.XX.XXX.XXX" required autocomplete="off">
+                                    <button type="button" class="btn btn-outline" id="btnToggleClassifier" title="Открыть классификатор с поиском">
+                                        <i class="fa-solid fa-list-ul"></i> Выбрать <i class="fa-solid fa-chevron-down" style="font-size: 10px; margin-left: 4px;"></i>
+                                    </button>
+                                </div>
+                                <div id="classifierSelectedDesc" class="classifier-desc-badge">
+                                    <i class="fa-solid fa-circle-check text-success"></i> <span id="classifierSelectedText">02.01.001.001 - Здание библиотеки, медиатеки, книгохранилища</span>
+                                </div>
+                                
+                                <div class="classifier-dropdown" id="classifierDropdown" style="display: none;">
+                                    <div class="classifier-search-box">
+                                        <i class="fa-solid fa-magnifying-glass"></i>
+                                        <input type="text" id="classifierSearchInput" placeholder="Поиск по коду или наименованию (например: склад, дорога, жилой дом, 08.01)..." autocomplete="off">
+                                        <button type="button" class="btn-clear-search" id="btnClearClassifierSearch" title="Очистить">&times;</button>
+                                    </div>
+                                    <div class="classifier-quick-filters" id="classifierFilters">
+                                        <button type="button" class="filter-pill active" data-filter="all">Все</button>
+                                        <button type="button" class="filter-pill" data-filter="areal">Площадные</button>
+                                        <button type="button" class="filter-pill" data-filter="linear">Линейные</button>
+                                        <button type="button" class="filter-pill" data-filter="01">Жилье и соцкультбыт</button>
+                                        <button type="button" class="filter-pill" data-filter="04">Пром. и склады</button>
+                                        <button type="button" class="filter-pill" data-filter="08">Транспорт и сети</button>
+                                    </div>
+                                    <div class="classifier-results-list" id="classifierResultsList">
+                                        <!-- Dynamically generated items -->
+                                    </div>
+                                    <div class="classifier-dropdown-footer">
+                                        <span id="classifierCountText" class="text-muted" style="font-size: 0.8rem;">Найдено: 0 объектов</span>
+                                        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseClassifier">Закрыть</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="objFunctionsFeatures">Функциональные особенности</label>
+                            <input type="text" id="objFunctionsFeatures" class="form-control" placeholder="Складские и логистические комплексы общего назначения">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Местоположение объекта -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fa-solid fa-location-dot"></i> Местоположение и кадастровые сведения</h3>
+                    </div>
+                    <div class="card-body grid-3">
+                        <div class="form-group">
+                            <label for="objRegionCode">Субъект РФ <span class="req">*</span></label>
+                            <select id="objRegionCode" class="form-control region-select" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="objOktmoCode">Код ОКТМО <span class="req">*</span></label>
+                            <input type="text" id="objOktmoCode" class="form-control" value="45382000" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="objOktmoName">Наименование муниципального образования <span class="req">*</span></label>
+                            <input type="text" id="objOktmoName" class="form-control" value="муниципальный округ Тверской" required>
+                        </div>
+                        <div class="form-group col-span-3">
+                            <label for="objAddressNote">Адрес или ориентир местоположения <span class="req">*</span></label>
+                            <input type="text" id="objAddressNote" class="form-control" placeholder="125009, г. Москва, ул. Примерная, д. 21" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="objCadastralDistrict">Кадастровый квартал</label>
+                            <input type="text" id="objCadastralDistrict" class="form-control" placeholder="55:36:050201">
+                        </div>
+                        <div class="form-group">
+                            <label for="objCadastralSite">Кадастровый номер участка</label>
+                            <input type="text" id="objCadastralSite" class="form-control" placeholder="55:36:050201:123">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Блок для площадного объекта -->
+                <div id="arealFieldsContainer">
+                    <div class="card">
+                        <div class="card-header">
+                            <h3><i class="fa-solid fa-cubes"></i> Параметры площадного здания / сооружения</h3>
+                        </div>
+                        <div class="card-body grid-3">
+                            <div class="form-group">
+                                <label for="objDangerClass">Класс опасности ОПО <span class="req">*</span></label>
+                                <select id="objDangerClass" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="objFireCategory">Категория пожарной опасности <span class="req">*</span></label>
+                                <select id="objFireCategory" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="objPeopleStay">Постоянное пребывание людей <span class="req">*</span></label>
+                                <select id="objPeopleStay" class="form-control" required>
+                                    <option value="да">да</option>
+                                    <option value="нет">нет</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="objNumberFloors">Этажность <span class="req">*</span></label>
+                                <input type="number" id="objNumberFloors" class="form-control" value="2" min="1" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="objWidth">Ширина здания, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="objWidth" class="form-control" value="48" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="objLength">Длина здания, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="objLength" class="form-control" value="96" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="objHeight">Высота здания, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="objHeight" class="form-control" value="12.5" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="objWeight">Ориентировочный вес, т <span class="req">*</span></label>
+                                <input type="number" step="1" id="objWeight" class="form-control" value="4500" required>
+                            </div>
+                            <div class="form-group col-span-2">
+                                <div class="flex-between align-center mb-1">
+                                    <label for="objDesignFeatures" class="mb-0">Конструктивные особенности <span class="req">*</span></label>
+                                    <button type="button" class="btn btn-ghost btn-xs text-primary" id="btnInsertPreClause" title="Вставить нормативную оговорку об ориентировочных параметрах и нагрузках">
+                                        <i class="fa-solid fa-wand-magic-sparkles"></i> Оговорка о предварительных нагрузках
+                                    </button>
+                                </div>
+                                <textarea id="objDesignFeatures" class="form-control" rows="3" required>Каркасное здание. Габариты здания в плане, этажность, высотные отметки, нагрузки и тип фундамента являются ориентировочными (предварительными) и подлежат окончательному расчету и уточнению на этапе разработки проектной документации по результатам настоящих инженерных изысканий.</textarea>
+                            </div>
+                        </div>
+
+                        <!-- Фундамент -->
+                        <div class="card-header border-top">
+                            <h4>Сведения о фундаменте</h4>
+                        </div>
+                        <div class="card-body grid-3">
+                            <div class="form-group">
+                                <label for="foundType">Тип фундамента <span class="req">*</span></label>
+                                <select id="foundType" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="foundMaterial">Материал фундамента <span class="req">*</span></label>
+                                <select id="foundMaterial" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="foundDepth">Глубина заложения, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="foundDepth" class="form-control" value="2.5" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="foundSize">Размер фундамента, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="foundSize" class="form-control" value="2.5" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="foundSoilLoad">Предполагаемая нагрузка на грунты, кН/м² <span class="req">*</span></label>
+                                <input type="number" step="1" id="foundSoilLoad" class="form-control" value="250" required>
+                            </div>
+                        </div>
+
+                        <!-- Параметры площадки съемки -->
+                        <div class="card-header border-top">
+                            <h4>Параметры площадки инженерных изысканий (съемки)</h4>
+                        </div>
+                        <div class="card-body grid-4">
+                            <div class="form-group">
+                                <label for="siteWidth">Ширина площадки по генплану, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="siteWidth" class="form-control" value="100" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="siteLength">Длина площадки по генплану, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="siteLength" class="form-control" value="150" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="shootingScale">Масштаб съемки <span class="req">*</span></label>
+                                <select id="shootingScale" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="sectionRelief">Сечение рельефа, м <span class="req">*</span></label>
+                                <select id="sectionRelief" class="form-control" required></select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Блок для линейного объекта -->
+                <div id="linearFieldsContainer" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h3><i class="fa-solid fa-route"></i> Параметры линейного объекта</h3>
+                        </div>
+                        <div class="card-body grid-3">
+                            <div class="form-group">
+                                <label for="linearSubType">Вид линейного сооружения <span class="req">*</span></label>
+                                <select id="linearSubType" class="form-control">
+                                    <option value="AutomobileRoad">Автомобильная дорога</option>
+                                    <option value="Pipeline">Трубопровод</option>
+                                    <option value="LinePower">Линия электропередачи (ЛЭП)</option>
+                                    <option value="LineCommunication">Линия связи</option>
+                                    <option value="LineRailway">Железнодорожная линия</option>
+                                    <option value="Bridge">Мост</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="linearLength">Протяженность трассы, км <span class="req">*</span></label>
+                                <input type="number" step="0.01" id="linearLength" class="form-control" value="5.5" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="linearShootingWidth">Ширина полосы съемки, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="linearShootingWidth" class="form-control" value="50" required>
+                            </div>
+                            <div class="form-group" id="groupEmbankment">
+                                <label for="linearEmbankment">Высота насыпи, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="linearEmbankment" class="form-control" value="2.0">
+                            </div>
+
+                            <!-- Дополнительно для ж/д -->
+                            <div class="form-group" id="groupRailwayExtra" style="display: none;">
+                                <label for="linearSleepersMaterial">Материал шпал <span class="req">*</span></label>
+                                <select id="linearSleepersMaterial" class="form-control">
+                                    <option value="Железобетон" selected>Железобетон</option>
+                                    <option value="Дерево">Дерево</option>
+                                    <option value="Металл">Металл</option>
+                                </select>
+                            </div>
+
+                            <!-- Дополнительно для трубопровода -->
+                            <div class="form-group linear-subtype-group group-pipeline" style="display: none;">
+                                <label for="linearLayingMethod">Способ прокладки <span class="req">*</span></label>
+                                <select id="linearLayingMethod" class="form-control">
+                                    <option value="Подземные" selected>Подземные</option>
+                                    <option value="Надземные (воздушные, на опорах)">Надземные (воздушные, на опорах)</option>
+                                    <option value="Наземные (поверхностные)">Наземные (поверхностные)</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-pipeline" style="display: none;">
+                                <label for="linearMaterialPipe">Материал трубы <span class="req">*</span></label>
+                                <select id="linearMaterialPipe" class="form-control">
+                                    <option value="Металл" selected>Металл</option>
+                                    <option value="Полимер">Полимер</option>
+                                    <option value="Железобетон">Железобетон</option>
+                                    <option value="Металлопластик">Металлопластик</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-pipeline" style="display: none;">
+                                <label for="linearPipeDepth">Глубина заложения трубы, м</label>
+                                <input type="number" step="0.1" id="linearPipeDepth" class="form-control" value="2.0">
+                            </div>
+                            <div class="form-group linear-subtype-group group-pipeline" style="display: none;">
+                                <label for="linearPipeDiameter">Диаметр трубы, мм</label>
+                                <input type="number" step="1" id="linearPipeDiameter" class="form-control" value="500">
+                            </div>
+                            <div class="form-group linear-subtype-group group-pipeline" style="display: none;">
+                                <label for="linearPressure">Рабочее давление, МПа</label>
+                                <input type="number" step="0.01" id="linearPressure" class="form-control" value="1.2">
+                            </div>
+
+                            <!-- Дополнительно для ЛЭП -->
+                            <div class="form-group linear-subtype-group group-power" style="display: none;">
+                                <label for="linearPowerFoundType">Тип фундамента опор <span class="req">*</span></label>
+                                <select id="linearPowerFoundType" class="form-control">
+                                    <option value="Столбчатый" selected>Столбчатый</option>
+                                    <option value="Свайный">Свайный</option>
+                                    <option value="Плитный">Плитный</option>
+                                    <option value="Ленточный">Ленточный</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-power" style="display: none;">
+                                <label for="linearPowerFoundMaterial">Материал фундамента опор <span class="req">*</span></label>
+                                <select id="linearPowerFoundMaterial" class="form-control">
+                                    <option value="Железобетон" selected>Железобетон</option>
+                                    <option value="Бетон">Бетон</option>
+                                    <option value="Металл">Металл</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-power" style="display: none;">
+                                <label for="linearPowerFoundDepth">Глубина заложения опор, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="linearPowerFoundDepth" class="form-control" value="2.5">
+                            </div>
+
+                            <!-- Дополнительно для линий связи -->
+                            <div class="form-group linear-subtype-group group-communication" style="display: none;">
+                                <label for="linearCommLayingMethod">Способ прокладки кабеля <span class="req">*</span></label>
+                                <select id="linearCommLayingMethod" class="form-control">
+                                    <option value="Подземные" selected>Подземные</option>
+                                    <option value="Надземные (воздушные, на опорах)">Надземные (воздушные, на опорах)</option>
+                                    <option value="Наземные (поверхностные)">Наземные (поверхностные)</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-communication" style="display: none;">
+                                <label for="linearCommMaterialCable">Материал кабеля <span class="req">*</span></label>
+                                <select id="linearCommMaterialCable" class="form-control">
+                                    <option value="Медь" selected>Медь</option>
+                                    <option value="Алюминий">Алюминий</option>
+                                    <option value="Сталь">Сталь</option>
+                                    <option value="Свинец">Свинец</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-communication" style="display: none;">
+                                <label for="linearCommCableDepth">Глубина заложения кабеля, м</label>
+                                <input type="number" step="0.1" id="linearCommCableDepth" class="form-control" value="1.2">
+                            </div>
+
+                            <!-- Дополнительно для моста -->
+                            <div class="form-group linear-subtype-group group-bridge" style="display: none;">
+                                <label for="linearBridgeFoundType">Тип фундамента опор моста <span class="req">*</span></label>
+                                <select id="linearBridgeFoundType" class="form-control">
+                                    <option value="Свайный" selected>Свайный</option>
+                                    <option value="Столбчатый">Столбчатый</option>
+                                    <option value="Плитный">Плитный</option>
+                                    <option value="Ленточный">Ленточный</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-bridge" style="display: none;">
+                                <label for="linearBridgeFoundMaterial">Материал фундамента опор <span class="req">*</span></label>
+                                <select id="linearBridgeFoundMaterial" class="form-control">
+                                    <option value="Железобетон" selected>Железобетон</option>
+                                    <option value="Бетон">Бетон</option>
+                                    <option value="Металл">Металл</option>
+                                </select>
+                            </div>
+                            <div class="form-group linear-subtype-group group-bridge" style="display: none;">
+                                <label for="linearBridgeFoundDepth">Глубина заложения опор моста, м <span class="req">*</span></label>
+                                <input type="number" step="0.1" id="linearBridgeFoundDepth" class="form-control" value="12.0">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="linearScale">Масштаб съемки <span class="req">*</span></label>
+                                <select id="linearScale" class="form-control"></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="linearProfileScale">Масштаб плана профиля <span class="req">*</span></label>
+                                <select id="linearProfileScale" class="form-control"></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="linearSectionRelief">Сечение рельефа, м <span class="req">*</span></label>
+                                <select id="linearSectionRelief" class="form-control"></select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-requisites">&larr; Назад: Реквизиты</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-initiation">Далее: Основания и сроки &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 3: Основания и сроки -->
+            <section id="tab-initiation" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-file-lines"></i> Документы-основания и вид деятельности</h2>
+                    <p class="section-desc">Документы, на основании которых выполняются работы, вид градостроительной деятельности и сроки</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Вид деятельности и сроки выполнения работ</h3>
+                    </div>
+                    <div class="card-body grid-2">
+                        <div class="form-group">
+                            <label for="constructionType">Вид градостроительной деятельности <span class="req">*</span></label>
+                            <select id="constructionType" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="timePeriod">Сведения о сроках выполнения работ по ИИ и проектирования</label>
+                            <input type="text" id="timePeriod" class="form-control" placeholder="Например: III квартал 2026 г. - IV квартал 2026 г.">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <h3>Документы - основание для выполнения работ <span class="req">*</span></h3>
+                        <button type="button" class="btn btn-sm btn-secondary" id="btnAddInitDoc">
+                            <i class="fa-solid fa-plus"></i> Добавить документ
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="data-table" id="initDocsTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 20%;">Вид документа (код)</th>
+                                        <th style="width: 22%;">Наименование документа</th>
+                                        <th style="width: 11%;">Номер</th>
+                                        <th style="width: 12%;">Дата</th>
+                                        <th style="width: 12%;">Кем выдан</th>
+                                        <th style="width: 19%;">Файл / Ссылка</th>
+                                        <th style="width: 4%;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Dynamic rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-object">&larr; Назад: Сведения об объекте</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-actors">Далее: Участники &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 4: Заказчик и исполнители -->
+            <section id="tab-actors" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-users"></i> Заказчик и исполнители (изыскатели)</h2>
+                    <p class="section-desc">Сведения о застройщике, техническом заказчике и организациях-исполнителях инженерных изысканий (подрядчиках)</p>
+                </div>
+
+                <!-- Подсказка о расположении исполнителя -->
+                <div class="mb-3" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #16a34a; padding: 12px 16px; border-radius: 6px; display: flex; align-items: flex-start; gap: 12px;">
+                    <i class="fa-solid fa-compass-drafting" style="color: #16a34a; font-size: 1.25rem; margin-top: 2px;"></i>
+                    <div style="font-size: 0.88rem; color: #166534; line-height: 1.45;">
+                        <strong>Сведения об Исполнителе работ:</strong> Организации-исполнители инженерных изысканий (подрядчики и субподрядчики, заключившие договор) заполняются в блоке <strong>«Исполнитель инженерных изысканий (Подрядчик)»</strong> внизу этой страницы. При выполнении работ несколькими организациями нажмите кнопку «Добавить исполнителя».
+                    </div>
+                </div>
+
+                <!-- Панель быстрого переноса из Раздела 1 -->
+                <div class="card mb-3 transfer-actions-card">
+                    <div class="card-body">
+                        <div class="transfer-actions-content">
+                            <div class="transfer-actions-info">
+                                <i class="fa-solid fa-file-import text-primary"></i>
+                                <div>
+                                    <strong>Перенос информации из Раздела 1 (Реквизиты и утверждение)</strong>
+                                    <p class="text-muted mb-0" style="font-size:0.83rem;">Быстро скопировать реквизиты утверждающей и согласующих организаций в блоки заказчиков и исполнителей</p>
+                                </div>
+                            </div>
+                            <div class="transfer-actions-buttons">
+                                <button type="button" class="btn btn-outline btn-sm" id="btnTransferToDeveloper" title="Скопировать реквизиты утверждающей организации в Застройщика">
+                                    <i class="fa-solid fa-helmet-safety"></i> В Застройщика
+                                </button>
+                                <button type="button" class="btn btn-outline btn-sm" id="btnTransferToTechCustomer" title="Скопировать реквизиты утверждающей организации в Технического заказчика">
+                                    <i class="fa-solid fa-briefcase"></i> В Техзаказчика
+                                </button>
+                                <button type="button" class="btn btn-outline btn-sm" id="btnTransferToResearcher" title="Скопировать согласующую (или утверждающую) организацию в Исполнителя">
+                                    <i class="fa-solid fa-compass-drafting"></i> В Исполнителя
+                                </button>
+                                <button type="button" class="btn btn-primary btn-sm" id="btnTransferAll" title="Автоматически заполнить Заказчика и Исполнителя из Раздела 1">
+                                    <i class="fa-solid fa-arrows-rotate"></i> Перенести всё
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Застройщики -->
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <div>
+                            <h3><i class="fa-solid fa-helmet-safety"></i> Сведения о застройщике <span class="req">*</span></h3>
+                            <p class="text-muted mt-1" style="font-size:0.85rem;">Основной застройщик и со-застройщики (при наличии)</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="btnAddDeveloper">
+                            <i class="fa-solid fa-plus"></i> Добавить со-застройщика
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="developersContainer"></div>
+                    </div>
+                </div>
+
+                <!-- Технический заказчик -->
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <div>
+                            <h3><i class="fa-solid fa-briefcase"></i> Сведения о техническом заказчике</h3>
+                            <p class="text-muted mt-1" style="font-size:0.85rem;">Заполняется, если функции застройщика и технического заказчика разделены</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="btnAddTechCustomer">
+                            <i class="fa-solid fa-plus"></i> Добавить технического заказчика
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="techCustomersContainer">
+                            <p class="text-muted empty-notice" id="noTechCustNotice" style="font-size: 0.9rem; text-align: center; padding: 12px 0;">Технический заказчик не указан (функции исполняет застройщик). Если привлекается технический заказчик, нажмите «Добавить технического заказчика».</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Исполнители (Подрядчик) -->
+                <div class="card" id="cardResearchersBlock">
+                    <div class="card-header flex-between">
+                        <div>
+                            <h3><i class="fa-solid fa-compass-drafting"></i> Исполнитель инженерных изысканий (Подрядчик) <span class="req">*</span></h3>
+                            <p class="text-muted mt-1" style="font-size:0.85rem;">Организации, заключившие договор на выполнение инженерных изысканий (п. 5 формы Минстроя России)</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="btnAddResearcher">
+                            <i class="fa-solid fa-plus"></i> Добавить исполнителя (изыскателя)
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="researchersContainer"></div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-initiation">&larr; Назад: Основания</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-purposes">Далее: Цели, задачи, этапы &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 5: Цели, задачи и этапы -->
+            <section id="tab-purposes" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-bullseye"></i> Цели, задачи и этап выполнения изысканий</h2>
+                    <p class="section-desc">Формулировка основных целей и задач инженерных изысканий в соответствии с СП 47.13330</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Этап выполнения инженерных изысканий <span class="req">*</span></h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-group">
+                            <label for="surveyStage">Выберите этап изысканий <span class="req">*</span></label>
+                            <select id="surveyStage" class="form-control" required></select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <h3>Цели инженерных изысканий <span class="req">*</span></h3>
+                        <button type="button" class="btn btn-sm btn-secondary" id="btnAddPurpose">
+                            <i class="fa-solid fa-plus"></i> Добавить цель
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="purposesContainer" class="list-container">
+                            <!-- Dynamic items -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <h3>Задачи инженерных изысканий <span class="req">*</span></h3>
+                        <button type="button" class="btn btn-sm btn-secondary" id="btnAddTask">
+                            <i class="fa-solid fa-plus"></i> Добавить задачу
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="tasksContainer" class="list-container">
+                            <!-- Dynamic items -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-actors">&larr; Назад: Участники</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-surveys">Далее: Виды изысканий &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 6: Виды изысканий -->
+            <section id="tab-surveys" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-flask-vial"></i> Виды необходимых инженерных изысканий</h2>
+                    <p class="section-desc">Основные и специальные виды изысканий с целями, задачами и особыми требованиями по каждому виду</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <div>
+                            <h3><i class="fa-solid fa-layer-group"></i> Основные виды инженерных изысканий</h3>
+                            <p class="text-muted mt-1" style="font-size:0.85rem;">Инженерно-геодезические, инженерно-геологические, инженерно-экологические и инженерно-гидрометеорологические изыскания</p>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-secondary" id="btnAddBasicSurvey">
+                            <i class="fa-solid fa-plus"></i> Добавить вид изысканий
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="basicSurveysList">
+                            <!-- Dynamic accordion cards -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-purposes">&larr; Назад: Цели и задачи</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-boundaries">Далее: Границы и координаты &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 7: Границы и координаты -->
+            <section id="tab-boundaries" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-map"></i> Данные о границах площадки / трассы и координаты</h2>
+                    <p class="section-desc">Графическое изображение границ (ситуационный план) и каталог координат поворотных точек</p>
+                </div>
+
+                <!-- Графическое изображение -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3><i class="fa-solid fa-image"></i> Графическое изображение границ (ситуационный план) <span class="req">*</span></h3>
+                    </div>
+                    <div class="card-body grid-2">
+                        <div class="image-upload-zone" id="imageUploadZone">
+                            <i class="fa-solid fa-cloud-arrow-up upload-icon"></i>
+                            <p>Перетащите изображение границы площадки сюда или <b>нажмите для выбора</b></p>
+                            <span class="text-muted">Форматы: PNG, JPG, GIF (автоматически кодируется в Base64 в XML)</span>
+                            <input type="file" id="boundaryImageFile" accept="image/png, image/jpeg, image/gif" style="display: none;">
+                        </div>
+
+                        <div class="image-preview-container">
+                            <div class="preview-box">
+                                <img id="boundaryImagePreview" src="" alt="Предпросмотр схемы">
+                                <div id="noImagePlaceholder" class="no-image">Схема не загружена (будет использована заглушка по умолчанию)</div>
+                            </div>
+                            <div class="form-group mt-2">
+                                <label for="imageComment">Комментарий / наименование схемы</label>
+                                <input type="text" id="imageComment" class="form-control" value="Схема границ участка проведения изысканий">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Каталог координат (для площадных и линейных объектов) -->
+                <div class="card" id="cardArealCoords">
+                    <div class="card-header flex-between">
+                        <div>
+                            <h3><i class="fa-solid fa-draw-polygon" id="coordsCardIcon"></i> <span id="coordsCardTitle">Каталог координат границ площадки</span></h3>
+                            <p class="text-muted mt-1" id="coordsCardDesc" style="font-size:0.85rem;">Для площадного объекта указываются характерные поворотные точки замкнутого контура границы (минимум 3 точки)</p>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-sm btn-outline" id="btnImportCoordsCsv" title="Импорт координат из текста (X, Y)">
+                                <i class="fa-solid fa-file-csv"></i> Вставить список X, Y
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary" id="btnAddPoint">
+                                <i class="fa-solid fa-plus"></i> Добавить точку
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="grid-3 mb-3">
+                            <div class="form-group">
+                                <label for="coordAreaName" id="coordAreaNameLabel">Наименование / номер участка</label>
+                                <input type="text" id="coordAreaName" class="form-control" value="Площадка изысканий №1">
+                            </div>
+                            <div class="form-group">
+                                <label for="coordSystemType">Тип системы координат <span class="req">*</span></label>
+                                <select id="coordSystemType" class="form-control">
+                                    <option value="Regional">Местная (региональная)</option>
+                                    <option value="State">Государственная (ГСК-2011)</option>
+                                    <option value="Local">Локальная (условная)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="coordSysName">Наименование системы координат <span class="req">*</span></label>
+                                <input type="text" id="coordSysName" class="form-control" value="МСК-77">
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table" id="pointsTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 20%;" id="thPointNum">Точка №</th>
+                                        <th style="width: 38%;">Координата X (север) <span class="req">*</span></th>
+                                        <th style="width: 38%;">Координата Y (восток) <span class="req">*</span></th>
+                                        <th style="width: 4%;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Dynamic points rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-surveys">&larr; Назад: Виды изысканий</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-natural">Далее: Опасные процессы &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 8: Опасные процессы и грунты -->
+            <section id="tab-natural" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-triangle-exclamation"></i> Опасные природные процессы и специфические грунты</h2>
+                    <p class="section-desc">Сведения о наличии опасных природных явлений, многолетнемерзлых и специфических грунтов</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Опасные природные процессы и явления <span class="req">*</span></h3>
+                    </div>
+                    <div class="card-body">
+                        <label class="form-label mb-2">Выберите предполагаемые процессы на территории: <span class="req">*</span></label>
+                        <div id="processesCheckboxes" class="checkbox-grid">
+                            <!-- Dynamic checkboxes from tProcess enum -->
+                        </div>
+
+                        <div class="form-group mt-3">
+                            <label for="dangProcessesAdditional">Дополнительное описание опасных процессов</label>
+                            <textarea id="dangProcessesAdditional" class="form-control" rows="2" placeholder="Особенности развития опасных процессов, глубина залегания и т.д."></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Многолетнемерзлые и специфические грунты</h3>
+                    </div>
+                    <div class="card-body grid-2">
+                        <div class="form-group">
+                            <label for="permafrostSoils">Наличие многолетнемерзлых грунтов <span class="req">*</span></label>
+                            <select id="permafrostSoils" class="form-control" required>
+                                <option value="нет">нет</option>
+                                <option value="да">да</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="permafrostAdditional">Описание многолетнемерзлых грунтов (при наличии)</label>
+                            <input type="text" id="permafrostAdditional" class="form-control" placeholder="Характеристики мерзлоты, температура и глубина">
+                        </div>
+
+                        <div class="form-group col-span-2">
+                            <label class="form-label mb-2">Специфические грунты:</label>
+                            <div id="soilsCheckboxes" class="checkbox-grid">
+                                <!-- Dynamic checkboxes from tSoil enum -->
+                            </div>
+                        </div>
+
+                        <div class="form-group col-span-2">
+                            <label for="specificSoilsAdditional">Дополнительные сведения о специфических грунтах (при наличии)</label>
+                            <input type="text" id="specificSoilsAdditional" class="form-control" placeholder="Особенности распространения, просадочность, набухание, насыпные грунты...">
+                        </div>
+
+                        <div class="form-group col-span-2">
+                            <label for="technogenicImpacts">Предполагаемые техногенные воздействия на окружающую среду</label>
+                            <textarea id="technogenicImpacts" class="form-control" rows="2" placeholder="Динамические нагрузки, тепловые воздействия, утечки и сбросы стоков..."></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-boundaries">&larr; Назад: Границы</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-requirements">Далее: Требования к работам &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 9: Требования к изысканиям -->
+            <section id="tab-requirements" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-list-check"></i> Требования к выполнению инженерных изысканий</h2>
+                    <p class="section-desc">Требования к точности, научному сопровождению, контролю качества, составу и формату результатов</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-body grid-2">
+                        <div class="form-group">
+                            <label for="reqScientificSupport">Научное сопровождение изысканий <span class="req">*</span></label>
+                            <input type="text" id="reqScientificSupport" class="form-control" value="Не требуется" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="reqAccuracySecurity">Требования к точности и обеспеченности данных <span class="req">*</span></label>
+                            <input type="text" id="reqAccuracySecurity" class="form-control" value="согласно СП 47.13330.2016" required>
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label for="reqForecast">Требования к составлению прогноза изменения природных условий <span class="req">*</span></label>
+                            <textarea id="reqForecast" class="form-control" rows="2" required>отсутствуют</textarea>
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label for="reqSuggestions">Подготовка предложений и рекомендаций по инженерной защите</label>
+                            <input type="text" id="reqSuggestions" class="form-control" value="-" placeholder="-">
+                        </div>
+                        <div class="form-group">
+                            <label for="reqInsideControl">Внутренний контроль качества <span class="req">*</span></label>
+                            <input type="text" id="reqInsideControl" class="form-control" value="осуществляется исполнителем инженерных изысканий" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="reqOutsideControl">Внешний контроль качества</label>
+                            <input type="text" id="reqOutsideControl" class="form-control" placeholder="Строительный контроль, технический надзор заказчика">
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label for="reqCompositionOrder">Состав, форма и формат предоставления результатов (отчета) <span class="req">*</span></label>
+                            <textarea id="reqCompositionOrder" class="form-control" rows="2" required>Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).</textarea>
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label for="reqModelFormat">Требования к информационной модели (BIM/ИМ)</label>
+                            <input type="text" id="reqModelFormat" class="form-control" value="отсутствуют" placeholder="отсутствуют">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <h3>Перечень применяемых нормативных правовых актов и НД</h3>
+                        <button type="button" class="btn btn-sm btn-secondary" id="btnAddUsedNorm">
+                            <i class="fa-solid fa-plus"></i> Добавить НД
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="usedNormsContainer" class="list-container">
+                            <!-- Dynamic items -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-natural">&larr; Назад: Опасные процессы</button>
+                    <button type="button" class="btn btn-primary btn-next" data-next="tab-documents">Далее: Прилагаемые документы &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 10: Прилагаемые документы -->
+            <section id="tab-documents" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-paperclip"></i> Документы, прилагаемые к заданию</h2>
+                    <p class="section-desc">Ранее выполненные инженерные изыскания, архивные материалы, картографические данные</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <h3>Прилагаемые документы к заданию <span class="req">*</span></h3>
+                        <button type="button" class="btn btn-sm btn-secondary" id="btnAddAvailDoc">
+                            <i class="fa-solid fa-plus"></i> Добавить документ
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="data-table" id="availDocsTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 20%;">Вид документа (код)</th>
+                                        <th style="width: 22%;">Наименование</th>
+                                        <th style="width: 11%;">Номер</th>
+                                        <th style="width: 12%;">Дата</th>
+                                        <th style="width: 12%;">Кем выдан / Источник</th>
+                                        <th style="width: 19%;">Файл / Ссылка</th>
+                                        <th style="width: 4%;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Dynamic rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-requirements">&larr; Назад: Требования</button>
+                    <button type="button" class="btn btn-success btn-next" data-next="tab-xml">Готово: Посмотреть XML и результат &rarr;</button>
+                </div>
+            </section>
+
+            <!-- TAB 11: XML & Предпросмотр -->
+            <section id="tab-xml" class="tab-pane">
+                <div class="pane-header">
+                    <h2><i class="fa-solid fa-code"></i> Итоговый XML и официальный документ</h2>
+                    <p class="section-desc">Проверка валидности, просмотр сгенерированного XML кода и официальной печатной формы Минстроя</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header flex-between">
+                        <div class="flex-align-center gap-2">
+                            <h3>Сгенерированный XML файл</h3>
+                            <span id="tabXmlStatus" class="status-pill status-pill-neutral">Не проверен</span>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-sm btn-outline" id="btnCopyXml">
+                                <i class="fa-solid fa-copy"></i> Копировать XML
+                            </button>
+                            <button type="button" class="btn btn-sm btn-primary" id="btnDownloadXmlFromTab">
+                                <i class="fa-solid fa-download"></i> Скачать файл XML
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <pre class="xml-viewer"><code id="rawXmlViewer">Нажмите «Сформировать XML» для просмотра...</code></pre>
+                    </div>
+                </div>
+
+                <div class="pane-footer flex-between">
+                    <button type="button" class="btn btn-outline btn-prev" data-prev="tab-documents">&larr; Назад: Документы</button>
+                    <button type="button" class="btn btn-info" id="btnPreviewFromTab">
+                        <i class="fa-solid fa-eye"></i> Открыть печатную форму (XSLT)
+                    </button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Modal for Official Document (XSLT Preview) -->
+    <div id="previewModal" class="modal">
+        <div class="modal-dialog modal-xl" id="previewModalDialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-file-contract"></i> Официальная печатная форма (XSLT)</h3>
+                    <div class="modal-actions">
+                        <button type="button" class="btn btn-sm btn-outline" id="btnToggleFullscreen" title="Развернуть во весь экран">
+                            <i class="fa-solid fa-expand"></i> <span id="fullscreenBtnText">Во весь экран</span>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary" id="btnPrintModal">
+                            <i class="fa-solid fa-print"></i> Распечатать / Сохранить в PDF
+                        </button>
+                        <button type="button" class="modal-close" id="btnCloseModal">&times;</button>
+                    </div>
+                </div>
+                <div class="modal-body p-0" style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
+                    <iframe id="previewIframe" src="about:blank" style="width: 100%; height: 100%; flex: 1; border: none; display: block;"></iframe>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Validation Errors -->
+    <div id="errorsModal" class="modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-circle-exclamation text-danger"></i> Ошибки проверки XML-схемы</h3>
+                    <button type="button" class="modal-close" id="btnCloseErrorsModal">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2 text-muted">Документ должен соответствовать схеме EngineeringSurveysTask-01-00.xsd. Исправьте следующие замечания:</p>
+                    <ul id="errorsModalList" class="errors-list"></ul>
+                </div>
+                <div class="modal-footer flex-between">
+                    <button type="button" class="btn btn-secondary" id="btnDismissErrors">Закрыть и исправить</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="btnForceDownloadXml" style="display:none;" title="Скачать XML, несмотря на предупреждения валидатора">
+                        <i class="fa-solid fa-file-arrow-down"></i> Всё равно скачать XML
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Importing Coordinates (CSV / Text) -->
+    <div id="coordsModal" class="modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-file-csv"></i> Вставить список координат (X, Y)</h3>
+                    <button type="button" class="modal-close" id="btnCloseCoordsModal">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted mb-2">Вставьте строки с координатами X и Y, разделенными запятой, точкой с запятой, пробелом или табуляцией (например: <code>55.7512, 37.6184</code>):</p>
+                    <textarea id="coordsInputText" class="form-control" rows="8" placeholder="55.7512, 37.6184&#10;55.7515, 37.6190&#10;55.7508, 37.6195"></textarea>
+                </div>
+                <div class="modal-footer flex-between">
+                    <button type="button" class="btn btn-secondary" id="btnCancelCoords">Отмена</button>
+                    <button type="button" class="btn btn-primary" id="btnApplyCoords">Применить координаты</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Word (.docx) Discrepancies Resolution -->
+    <div id="discrepanciesModal" class="modal">
+        <div class="modal-dialog" style="max-width: 780px;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-code-compare text-warning"></i> Разночтения в загруженных файлах Word</h3>
+                    <button type="button" class="modal-close" id="btnCloseDiscrepanciesModal">&times;</button>
+                </div>
+                <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+                    <div id="discrepanciesLoadedSummary" class="discrepancy-summary mb-3"></div>
+                    <p class="text-muted mb-3" style="font-size: 0.9rem;">
+                        В загруженных файлах ТЗ обнаружены расхождения в общих полях. Выберите вариант, который следует записать в итоговый XML:
+                    </p>
+                    <div id="discrepanciesList" class="discrepancies-list"></div>
+                </div>
+                <div class="modal-footer flex-between">
+                    <button type="button" class="btn btn-secondary" id="btnCancelDiscrepancies">Отмена</button>
+                    <button type="button" class="btn btn-primary" id="btnApplyDiscrepancies">
+                        <i class="fa-solid fa-check"></i> Применить и заполнить форму
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Confirming Form Reset -->
+    <div id="resetModal" class="modal">
+        <div class="modal-dialog" style="max-width: 480px;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-triangle-exclamation text-danger"></i> Очистить форму?</h3>
+                    <button type="button" class="modal-close" id="btnCloseResetModal">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-0" style="font-size: 0.95rem; line-height: 1.5; color: var(--text-main);">
+                        Вы действительно хотите очистить форму? Все введенные данные будут сброшены, а сохраненный черновик удален.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="btnCancelReset">Отмена</button>
+                    <button type="button" class="btn btn-danger" id="btnConfirmReset">
+                        <i class="fa-solid fa-trash-can"></i> Очистить форму
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Settings Modal -->
+    <div id="aiSettingsModal" class="modal" style="display: none;">
+        <div class="modal-content" style="max-width: 560px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Настройки ИИ для импорта .docx</h3>
+                <button type="button" class="modal-close" id="btnCloseAiSettings">&times;</button>
+            </div>
+            <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
+                <label style="display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer;">
+                    <input type="checkbox" id="aiEnabledCheckbox">
+                    <span>Использовать ИИ при импорте .docx (если выключено — работает локальный парсер)</span>
+                </label>
+
+                <div class="form-group">
+                    <label for="aiProviderSelect">Провайдер API</label>
+                    <select id="aiProviderSelect" class="form-control">
+                        <option value="openai">OpenAI (GPT)</option>
+                        <option value="gemini">Google Gemini</option>
+                        <option value="deepseek">DeepSeek</option>
+                        <option value="openrouter">OpenRouter</option>
+                        <option value="anthropic">Anthropic (Claude)</option>
+                        <option value="custom">Свой OpenAI-совместимый URL (Ollama / Proxy)</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="aiCustomUrlGroup" style="display: none;">
+                    <label for="aiCustomUrlInput">Базовый URL (OpenAI-совместимый)</label>
+                    <input type="text" id="aiCustomUrlInput" class="form-control" placeholder="http://localhost:11434/v1">
+                </div>
+
+                <div class="form-group">
+                    <label for="aiApiKeyInput">API-ключ (хранится только локально в браузере)</label>
+                    <div style="display: flex; gap: 8px;">
+                        <input type="password" id="aiApiKeyInput" class="form-control" placeholder="sk-..." autocomplete="off">
+                        <button type="button" class="btn btn-outline" id="btnCheckAiModels" title="Проверить ключ и загрузить список доступных моделей">
+                            <i class="fa-solid fa-plug-circle-check"></i> Проверить модели
+                        </button>
+                    </div>
+                    <small id="aiModelStatus" style="display: block; margin-top: 6px; color: var(--text-muted);"></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="aiModelSelect">Модель</label>
+                    <select id="aiModelSelect" class="form-control">
+                        <option value="">-- Сначала нажмите «Проверить модели» --</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="btnCancelAiSettings">Отмена</button>
+                <button type="button" class="btn btn-primary" id="btnSaveAiSettings">
+                    <i class="fa-solid fa-check"></i> Сохранить
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="./static/js/dictionaries.js?v=1.2"></script>
+    <script src="./static/js/presets.js?v=1.2"></script>
+    <script src="./static/js/xml_builder.js?v=1.2"></script>
+    <script src="./static/js/xml_parser.js?v=1.2"></script>
+    <script src="./static/js/preview_renderer.js?v=1.2"></script>
+    <script src="./static/js/docx_importer.js?v=1.2"></script>
+    <script src="./static/js/ai_importer.js?v=1.0"></script>
+    <script src="./static/js/app.js?v=1.2"></script>
+</body>
+</html>
