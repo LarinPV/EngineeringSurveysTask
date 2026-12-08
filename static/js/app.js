@@ -144,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     data.requirements.compositionOrderTransfer = "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).";
                 }
                 if (data.requirements.modelFormat?.includes("Предоставить цифровую") || data.requirements.modelFormat?.includes("IFC")) {
-                    data.requirements.modelFormat = "отсутствуют";
+                    data.requirements.modelFormat = "не требуется";
                 }
             }
             populateForm(data, false);
@@ -210,6 +210,45 @@ function populateDictionarySelects() {
     populateSelect("objFireCategory", "tFireDangerCategory", "Категория не устанавливается");
     // Foundation Type
     populateSelect("foundType", "tFoundationType", "Столбчатый");
+    const updateFoundationLoadLabel = () => {
+        const ft = document.getElementById("foundType")?.value || "";
+        const lbl = document.querySelector('label[for="foundSoilLoad"]');
+        const conv = document.getElementById("pileLoadConverter");
+        const isPile = ft.toLowerCase().includes("свайн");
+        if (lbl) {
+            lbl.innerHTML = isPile
+                ? 'Нагрузка на сваю / куст свай (PileLoad), кН <span class="req">*</span>'
+                : 'Предполагаемая нагрузка на грунты, кН/м² <span class="req">*</span>';
+        }
+        if (conv) {
+            conv.style.display = isPile ? "flex" : "none";
+            if (isPile) {
+                const knVal = parseFloat(document.getElementById("foundSoilLoad")?.value);
+                const tonsEl = document.getElementById("foundPileTons");
+                if (tonsEl && !isNaN(knVal) && document.activeElement !== tonsEl) {
+                    tonsEl.value = (knVal / 9.80665).toFixed(1);
+                }
+            }
+        }
+    };
+    document.getElementById("foundType")?.addEventListener("change", updateFoundationLoadLabel);
+    document.getElementById("foundPileTons")?.addEventListener("input", (e) => {
+        const tons = parseFloat(e.target.value);
+        const knInput = document.getElementById("foundSoilLoad");
+        if (knInput && !isNaN(tons)) {
+            knInput.value = Math.round(tons * 9.80665);
+            triggerAutoSaveAndValidate();
+        }
+    });
+    document.getElementById("foundSoilLoad")?.addEventListener("input", (e) => {
+        const tonsEl = document.getElementById("foundPileTons");
+        const isPile = (document.getElementById("foundType")?.value || "").toLowerCase().includes("свайн");
+        if (tonsEl && isPile && document.activeElement !== tonsEl) {
+            const kn = parseFloat(e.target.value);
+            tonsEl.value = isNaN(kn) ? "" : (kn / 9.80665).toFixed(1);
+        }
+    });
+    updateFoundationLoadLabel();
     // Foundation Material
     populateSelect("foundMaterial", "tFoundationMaterial", "Железобетон");
     // Scales
@@ -1063,6 +1102,7 @@ function populateForm(data, shouldSaveDraft = false) {
 
             if (obj.foundation) {
                 document.getElementById("foundType").value = obj.foundation.type || "Столбчатый";
+                document.getElementById("foundType")?.dispatchEvent(new Event("change"));
                 document.getElementById("foundMaterial").value = obj.foundation.material || "Железобетон";
                 document.getElementById("foundDepth").value = obj.foundation.depth || 2.5;
                 document.getElementById("foundSize").value = obj.foundation.size || 2.5;
@@ -1227,7 +1267,7 @@ function populateForm(data, shouldSaveDraft = false) {
         document.getElementById("reqInsideControl").value = r.insideControlQuality || "осуществляется исполнителем инженерных изысканий";
         document.getElementById("reqOutsideControl").value = r.outsideControlQuality || "";
         document.getElementById("reqCompositionOrder").value = r.compositionOrderTransfer || "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).";
-        document.getElementById("reqModelFormat").value = r.modelFormat || "отсутствуют";
+        document.getElementById("reqModelFormat").value = r.modelFormat || "не требуется";
 
         const normsContainer = document.getElementById("usedNormsContainer");
         normsContainer.innerHTML = "";
@@ -1412,7 +1452,7 @@ function resetToBlank() {
     document.getElementById("reqInsideControl").value = "";
     document.getElementById("reqOutsideControl").value = "";
     document.getElementById("reqCompositionOrder").value = "";
-    document.getElementById("reqModelFormat").value = "";
+    document.getElementById("reqModelFormat").value = "не требуется";
 
     // Tab 10: Available documents
     const availTbody = document.querySelector("#availDocsTable tbody");
@@ -1975,6 +2015,7 @@ function addResearcherCard(resData = null, canDelete = true) {
     if (contract.file && contract.file.name) {
         updateContractFileUI(contract.file);
     }
+    card._applyContractFileMeta = updateContractFileUI;
     const cFileInput = card.querySelector(".res-contract-file-input");
     card.querySelector(".btn-attach-contract-file")?.addEventListener("click", () => cFileInput?.click());
     cFileInput?.addEventListener("change", async (e) => {
@@ -1982,8 +2023,25 @@ function addResearcherCard(resData = null, canDelete = true) {
         if (!f) return;
         const meta = await extractFileMetaWithCrc32(f);
         updateContractFileUI(meta);
+
+        // Auto-sync contract file to matching row in Раздел 4 (Основания)
+        const cNum = (card.querySelector(".res-contract-num")?.value || "").trim();
+        let syncedInit = false;
+        document.querySelectorAll("#initDocsTable tbody tr").forEach(tr => {
+            const rowNum = (tr.querySelector(".doc-number")?.value || "").trim();
+            const rowName = (tr.querySelector(".doc-name")?.value || "").toLowerCase();
+            const hasRealFile = tr.dataset.fileChecksum && tr.dataset.fileChecksum !== "00000000";
+            if (!hasRealFile && ((cNum && rowNum === cNum) || rowName.includes("договор"))) {
+                tr._applyDocFileMeta?.(meta);
+                syncedInit = true;
+            }
+        });
+
         triggerAutoSaveAndValidate();
-        showToast(`Договор «${meta.name}» прикреплён (CRC32: ${meta.checksum})`, "success");
+        showToast(
+            `Договор «${meta.name}» прикреплён (CRC32: ${meta.checksum})${syncedInit ? " и синхронизирован с разделом 4 (Основания)" : ""}`,
+            "success"
+        );
     });
     cClearBtn?.addEventListener("click", () => {
         if (cFileInput) cFileInput.value = "";
@@ -2038,7 +2096,7 @@ function createDocRow(tableSelector, doc, defaultPrefix, namePlaceholder, author
 
     const docTypes = dictionaries["tDocumentsTypeCode"] || [];
     let optionsHtml = "";
-    docTypes.slice(0, 50).forEach(dt => {
+    docTypes.forEach(dt => {
         optionsHtml += `<option value="${dt.value}">${dt.label}</option>`;
     });
 
@@ -2102,6 +2160,7 @@ function createDocRow(tableSelector, doc, defaultPrefix, namePlaceholder, author
     if (doc?.file && doc.file.name) {
         updateDocFileUI(doc.file);
     }
+    tr._applyDocFileMeta = updateDocFileUI;
 
     tr.querySelector(".btn-attach-doc-file")?.addEventListener("click", () => fileInput?.click());
     fileInput?.addEventListener("change", async (e) => {
@@ -2109,8 +2168,29 @@ function createDocRow(tableSelector, doc, defaultPrefix, namePlaceholder, author
         if (!f) return;
         const meta = await extractFileMetaWithCrc32(f);
         updateDocFileUI(meta);
+
+        // If this is an initiation contract document, auto-sync to Раздел 2 (Исполнители)
+        let syncedRes = false;
+        if (tbody.closest("#initDocsTable")) {
+            const rowNum = (tr.querySelector(".doc-number")?.value || "").trim();
+            const rowName = (tr.querySelector(".doc-name")?.value || "").toLowerCase();
+            if (rowName.includes("договор") || rowNum) {
+                document.querySelectorAll("#researchersContainer .actor-card").forEach(card => {
+                    const cNum = (card.querySelector(".res-contract-num")?.value || "").trim();
+                    const hasRealFile = card.dataset.contractFileChecksum && card.dataset.contractFileChecksum !== "00000000";
+                    if (!hasRealFile && ((rowNum && cNum === rowNum) || rowName.includes("договор"))) {
+                        card._applyContractFileMeta?.(meta);
+                        syncedRes = true;
+                    }
+                });
+            }
+        }
+
         triggerAutoSaveAndValidate();
-        showToast(`Файл «${meta.name}» прикреплён (CRC32: ${meta.checksum})`, "success");
+        showToast(
+            `Файл «${meta.name}» прикреплён (CRC32: ${meta.checksum})${syncedRes ? " и синхронизирован с договором исполнителя (Раздел 2)" : ""}`,
+            "success"
+        );
     });
     clearFileBtn?.addEventListener("click", () => {
         if (fileInput) fileInput.value = "";
@@ -2502,6 +2582,52 @@ function validateLocally(data) {
         errs.push("Раздел 1 (Реквизиты): Не указан номер документа (Requisites/Number)");
     }
 
+    const validateOrgRequisites = (org, sectionLabel, opts = {}) => {
+        const inn = (org.inn || "").trim();
+        const isIp = /^\d{12}$/.test(inn);
+        if (!(org.fullName || "").trim()) {
+            errs.push(`${sectionLabel}: Не указано полное наименование организации`);
+        }
+        if (!inn) {
+            errs.push(`${sectionLabel}: Не указан ИНН`);
+        } else if (!/^\d{10}$|^\d{12}$/.test(inn)) {
+            errs.push(`${sectionLabel}: ИНН должен содержать ровно 10 или 12 цифр`);
+        }
+        const kpp = (org.kpp || "").trim();
+        if (!isIp && !kpp) {
+            errs.push(`${sectionLabel}: Не указан КПП`);
+        } else if (kpp && !/^\d{9}$/.test(kpp)) {
+            errs.push(`${sectionLabel}: КПП должен содержать ровно 9 цифр`);
+        }
+        const ogrn = (org.ogrn || "").trim();
+        if (!ogrn) {
+            errs.push(`${sectionLabel}: Не указан ОГРН`);
+        } else if (!/^\d{13}$|^\d{15}$/.test(ogrn)) {
+            errs.push(`${sectionLabel}: ОГРН должен содержать ровно 13 или 15 цифр`);
+        }
+        const nopriz = (org.noprizNumber || "").trim();
+        if (opts.requireNopriz && !nopriz) {
+            errs.push(`${sectionLabel}: Не указан реестровый номер НОПРИЗ (или «Не требуется»)`);
+        } else if (nopriz && !/^(?:(?:П|И)-\d{3}-\d{12}-\d{4}|Не требуется)$/.test(nopriz)) {
+            errs.push(`${sectionLabel}: Реестровый номер НОПРИЗ должен быть вида И-018-000000000000-0000 или «Не требуется»`);
+        }
+        if (!(org.regionCode || "").trim()) {
+            errs.push(`${sectionLabel}: Не указан субъект РФ (код региона)`);
+        }
+        const oktmoCode = (org.oktmoCode || "").trim();
+        if (!oktmoCode) {
+            errs.push(`${sectionLabel}: Не указан код ОКТМО`);
+        } else if (!/^\d{8}$|^\d{11}$/.test(oktmoCode)) {
+            errs.push(`${sectionLabel}: Код ОКТМО должен содержать 8 или 11 цифр`);
+        }
+        if (!(org.oktmoName || "").trim()) {
+            errs.push(`${sectionLabel}: Не указано муниципальное образование по ОКТМО`);
+        }
+        if (!(org.note || "").trim()) {
+            errs.push(`${sectionLabel}: Не указан адрес (местонахождение)`);
+        }
+    };
+
     const authors = data.requisites?.authors || [];
     if (!authors.length) {
         errs.push("Раздел 1 (Реквизиты): Должен быть указан хотя бы один автор документа");
@@ -2511,32 +2637,7 @@ function validateLocally(data) {
         authors.forEach((author, idx) => {
             const org = author.organization || {};
             const prefix = authors.length > 1 ? `Автор №${idx + 1}` : "Автор документа";
-
-            if (!org.fullName) {
-                errs.push(`Раздел 1 (${prefix}): Не указано полное наименование организации`);
-            }
-            if (!org.inn) {
-                errs.push(`Раздел 1 (${prefix}): Не указан ИНН`);
-            } else if (!/^\d{10}$|^\d{12}$/.test(org.inn.trim())) {
-                errs.push(`Раздел 1 (${prefix}): ИНН должен содержать ровно 10 или 12 цифр`);
-            }
-            if (!org.ogrn) {
-                errs.push(`Раздел 1 (${prefix}): Не указан ОГРН`);
-            } else if (!/^\d{13}$|^\d{15}$/.test(org.ogrn.trim())) {
-                errs.push(`Раздел 1 (${prefix}): ОГРН должен содержать ровно 13 или 15 цифр`);
-            }
-            if (org.kpp && !/^\d{9}$/.test(org.kpp.trim())) {
-                errs.push(`Раздел 1 (${prefix}): КПП должен содержать ровно 9 цифр`);
-            }
-            if (!org.regionCode) {
-                errs.push(`Раздел 1 (${prefix}): Не указан код региона адреса`);
-            }
-            if (!org.oktmoCode) {
-                errs.push(`Раздел 1 (${prefix}): Не указан код ОКТМО`);
-            }
-            if (!org.note) {
-                errs.push(`Раздел 1 (${prefix}): Не указан адрес (местонахождение)`);
-            }
+            validateOrgRequisites(org, `Раздел 1 (${prefix})`, { requireNopriz: true });
 
             const reps = author.representatives || [];
             if (!reps.length) {
@@ -2560,90 +2661,74 @@ function validateLocally(data) {
         }
     }
 
-    // --- Раздел 2: Участники (Застройщик, Техзаказчик, Исполнители) ---
+    // --- Раздел 4: Заказчик и исполнители (Застройщик, Техзаказчик, Исполнители) ---
     const devs = data.developers || (data.developer ? [data.developer] : []);
     const tcs = data.technicalCustomers || (data.technicalCustomer && data.technicalCustomer.organization?.fullName ? [data.technicalCustomer] : []);
 
     if (devs.length === 0 && tcs.length === 0) {
-        errs.push("Раздел 2 (Участники): Должен быть указан хотя бы один Застройщик или Технический заказчик");
+        errs.push("Раздел 4 (Заказчик и исполнители): Должен быть указан хотя бы один Застройщик или Технический заказчик");
     }
 
     devs.forEach((d, idx) => {
         const org = d.organization || d;
         const prefix = devs.length > 1 ? `Застройщик №${idx + 1}` : "Застройщик";
-        if (!org.fullName) errs.push(`Раздел 2 (${prefix}): Не указано полное наименование организации`);
-        if (!org.inn) {
-            errs.push(`Раздел 2 (${prefix}): Не указан ИНН`);
-        } else if (!/^\d{10}$|^\d{12}$/.test(org.inn.trim())) {
-            errs.push(`Раздел 2 (${prefix}): ИНН должен содержать 10 или 12 цифр`);
-        }
-        if (org.ogrn && !/^\d{13}$|^\d{15}$/.test(org.ogrn.trim())) {
-            errs.push(`Раздел 2 (${prefix}): ОГРН должен содержать 13 или 15 цифр`);
-        }
+        validateOrgRequisites(org, `Раздел 4 (${prefix})`);
     });
 
     tcs.forEach((tc, idx) => {
         const org = tc.organization || tc;
         const prefix = tcs.length > 1 ? `Технический заказчик №${idx + 1}` : "Технический заказчик";
-        if (!org.fullName) errs.push(`Раздел 2 (${prefix}): Не указано полное наименование организации`);
-        if (!org.inn) {
-            errs.push(`Раздел 2 (${prefix}): Не указан ИНН`);
-        } else if (!/^\d{10}$|^\d{12}$/.test(org.inn.trim())) {
-            errs.push(`Раздел 2 (${prefix}): ИНН должен содержать 10 или 12 цифр`);
-        }
-        if (org.ogrn && !/^\d{13}$|^\d{15}$/.test(org.ogrn.trim())) {
-            errs.push(`Раздел 2 (${prefix}): ОГРН должен содержать 13 или 15 цифр`);
-        }
+        validateOrgRequisites(org, `Раздел 4 (${prefix})`);
     });
 
     const researchers = data.researchers || [];
     if (!researchers.length) {
-        errs.push("Раздел 2 (Участники): Должен быть указан хотя бы один Исполнитель (изыскатель)");
+        errs.push("Раздел 4 (Заказчик и исполнители): Должен быть указан хотя бы один Исполнитель (изыскатель)");
     } else {
         researchers.forEach((r, idx) => {
             const prefix = researchers.length > 1 ? `Исполнитель №${idx + 1}` : "Исполнитель";
             const org = r.organization || {};
-            if (!org.fullName) errs.push(`Раздел 2 (${prefix}): Не указано наименование организации`);
-            if (!org.inn) {
-                errs.push(`Раздел 2 (${prefix}): Не указан ИНН`);
-            } else if (!/^\d{10}$|^\d{12}$/.test(org.inn.trim())) {
-                errs.push(`Раздел 2 (${prefix}): ИНН должен содержать 10 или 12 цифр`);
+            validateOrgRequisites(org, `Раздел 4 (${prefix})`);
+            if (!r.contract?.number) errs.push(`Раздел 4 (${prefix}): Не указан номер договора`);
+            if (!r.contract?.date) errs.push(`Раздел 4 (${prefix}): Не указана дата договора`);
+            if (r.contract?.number && (!r.contract?.file?.checksum || r.contract.file.checksum === "00000000")) {
+                errs.push(`Раздел 4 (${prefix}): Не прикреплён PDF-файл договора (контрольная сумма CRC32 равна 00000000)`);
             }
-            if (org.ogrn && !/^\d{13}$|^\d{15}$/.test(org.ogrn.trim())) {
-                errs.push(`Раздел 2 (${prefix}): ОГРН должен содержать 13 или 15 цифр`);
-            }
-            if (org.noprizNumber && !/^(?:(?:П|И)-\d{3}-\d{12}-\d{4}|Не требуется)$/.test(org.noprizNumber.trim())) {
-                errs.push(`Раздел 2 (${prefix}): Реестровый номер НОПРИЗ должен быть вида И-018-000000000000-0000 или «Не требуется»`);
-            }
-            if (!r.contract?.number) errs.push(`Раздел 2 (${prefix}): Не указан номер договора`);
-            if (!r.contract?.date) errs.push(`Раздел 2 (${prefix}): Не указана дата договора`);
         });
     }
 
-    // --- Раздел 3: Идентификационные сведения об объекте ---
+    // --- Раздел 2: Сведения об объекте ---
     const obj = data.objectInfo || {};
-    if (!obj.name) errs.push("Раздел 3 (Объект): Не указано наименование объекта");
+    if (!obj.name) errs.push("Раздел 2 (Сведения об объекте): Не указано наименование объекта");
     if (!obj.note && !obj.city && !obj.street) {
-        errs.push("Раздел 3 (Объект): Не указан адрес или описание местоположения объекта");
+        errs.push("Раздел 2 (Сведения об объекте): Не указан адрес или описание местоположения объекта");
     }
     if (!obj.regionCode) {
-        errs.push("Раздел 3 (Объект): Не указан код региона местоположения");
+        errs.push("Раздел 2 (Сведения об объекте): Не указан код региона местоположения");
+    }
+    if (!(obj.oktmoCode || "").trim()) {
+        errs.push("Раздел 2 (Сведения об объекте): Не указан код ОКТМО");
+    } else if (!/^\d{8}$|^\d{11}$/.test(obj.oktmoCode.trim())) {
+        errs.push("Раздел 2 (Сведения об объекте): Код ОКТМО должен содержать 8 или 11 цифр");
+    }
+    if (!(obj.oktmoName || "").trim()) {
+        errs.push("Раздел 2 (Сведения об объекте): Не указано муниципальное образование по ОКТМО");
     }
 
     if (obj.type === "linear") {
         if (!obj.length || parseFloat(obj.length) <= 0) {
-            errs.push("Раздел 3 (Линейный объект): Протяженность должна быть положительным числом (> 0)");
+            errs.push("Раздел 2 (Линейный объект): Протяженность должна быть положительным числом (> 0)");
         }
     } else {
         if (!obj.functionsClass || !/^[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(obj.functionsClass)) {
-            errs.push("Раздел 3 (Площадной объект): Назначение по классификатору должно быть в формате 4 чисел через точку (например, 02.01.001.001)");
+            errs.push("Раздел 2 (Площадной объект): Назначение по классификатору должно быть в формате 4 чисел через точку (например, 02.01.001.001)");
         }
     }
 
-    // --- Раздел 4: Основания выполнения изысканий ---
+    // --- Раздел 3: Основания и сроки ---
     const initDocs = data.surveysInitiationDocuments || [];
     if (!initDocs.length) {
-        errs.push("Раздел 4 (Основания): Должен быть указан хотя бы один документ-основание");
+        errs.push("Раздел 3 (Основания и сроки): Должен быть указан хотя бы один документ-основание");
     } else {
         initDocs.forEach((doc, idx) => {
             const prefix = `Документ-основание №${idx + 1}`;
@@ -2779,18 +2864,25 @@ async function runValidation(data, isUserTriggered = false) {
         });
         if (res.ok) {
             const result = await res.json();
-            validationErrors = result.errors || [];
-            isValid = !!result.valid;
-            updateValidationBadge(isValid);
-            if (isUserTriggered) {
-                if (isValid) {
-                    showToast("Проверка пройдена: ошибок нет", "success");
-                } else {
-                    showToast(`Обнаружены ошибки (${validationErrors.length})`, "warning");
-                    showErrorsModal();
+            if (!result.schemaUnavailable) {
+                const localErrors = validateLocally(data);
+                const mergedErrors = [...localErrors];
+                (result.errors || []).forEach(msg => {
+                    if (!mergedErrors.includes(msg)) mergedErrors.push(msg);
+                });
+                validationErrors = mergedErrors;
+                isValid = mergedErrors.length === 0;
+                updateValidationBadge(isValid);
+                if (isUserTriggered) {
+                    if (isValid) {
+                        showToast("Проверка пройдена: ошибок нет", "success");
+                    } else {
+                        showToast(`Обнаружены ошибки (${validationErrors.length})`, "warning");
+                        showErrorsModal();
+                    }
                 }
+                return;
             }
-            return;
         }
     } catch (e) {
         // Backend not reachable, fall back to local validation
@@ -2810,17 +2902,178 @@ async function runValidation(data, isUserTriggered = false) {
     }
 }
 
+function resolveErrorTarget(errText) {
+    const txt = String(errText || "");
+    const low = txt.toLowerCase();
+
+    // Раздел 1 / Requisites
+    if (/раздел 1\b|requisites/i.test(txt)) {
+        if (/дата/i.test(low)) return { tabId: "tab-requisites", selector: "#reqDate" };
+        if (/номер/i.test(low)) return { tabId: "tab-requisites", selector: "#reqNumber" };
+        if (/инн/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgInn" };
+        if (/огрн/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgOgrn" };
+        if (/кпп/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgKpp" };
+        if (/ноприз/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgNopriz" };
+        if (/муниципальное образование/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOktmoName" };
+        if (/октмо/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOktmoCode" };
+        if (/адрес/i.test(low)) return { tabId: "tab-requisites", selector: "#authorAddressNote" };
+        if (/регион|субъект/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRegionCode" };
+        if (/наименование/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgFullName" };
+        if (/фамилия|имя|должность|утверждено|представитель/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRepSurname" };
+        return { tabId: "tab-requisites", selector: "#tab-requisites .card" };
+    }
+
+    // Раздел 4 / Заказчик и исполнители
+    if (/раздел 4\b|застройщик|технический заказчик|исполнитель|developer|technicalcustomer|researcher/i.test(txt)) {
+        const idxM = txt.match(/№(\d+)/);
+        const cardIdx = idxM ? Math.max(0, parseInt(idxM[1], 10) - 1) : 0;
+        if (/застройщик|developer/i.test(low)) {
+            return { tabId: "tab-actors", selector: "#developersContainer .actor-card", index: cardIdx, fallback: "#developersContainer" };
+        }
+        if (/технический заказчик|technicalcustomer/i.test(low)) {
+            return { tabId: "tab-actors", selector: "#techCustomersContainer .actor-card", index: cardIdx, fallback: "#techCustomersContainer" };
+        }
+        if (/pdf-файл договора|crc32/i.test(low)) {
+            return { tabId: "tab-actors", selector: "#researchersContainer .btn-attach-contract-file", index: cardIdx, fallback: "#researchersContainer" };
+        }
+        if (/номер договора/i.test(low)) {
+            return { tabId: "tab-actors", selector: "#researchersContainer .res-contract-num", index: cardIdx, fallback: "#researchersContainer" };
+        }
+        if (/дата договора/i.test(low)) {
+            return { tabId: "tab-actors", selector: "#researchersContainer .res-contract-date", index: cardIdx, fallback: "#researchersContainer" };
+        }
+        if (/ноприз/i.test(low)) {
+            return { tabId: "tab-actors", selector: "#researchersContainer .res-org-nopriz", index: cardIdx, fallback: "#researchersContainer" };
+        }
+        return { tabId: "tab-actors", selector: "#researchersContainer .actor-card", index: cardIdx, fallback: "#researchersContainer" };
+    }
+
+    // Раздел 3 / Основания и сроки
+    if (/раздел 3\b|основан|документ-основание|surveysinitiationdocuments/i.test(txt)) {
+        const idxM = txt.match(/№(\d+)/);
+        const rowIdx = idxM ? Math.max(0, parseInt(idxM[1], 10) - 1) : 0;
+        if (/файл|ссылк/i.test(low)) {
+            return { tabId: "tab-initiation", selector: "#initDocsTable tbody tr .btn-attach-doc-file", index: rowIdx, fallback: "#initDocsTable" };
+        }
+        return { tabId: "tab-initiation", selector: "#initDocsTable tbody tr", index: rowIdx, fallback: "#initDocsTable" };
+    }
+
+    // Раздел 10 / Прилагаемые документы
+    if (/раздел 10\b|прилагаем|availabledocuments/i.test(txt)) {
+        const idxM = txt.match(/№(\d+)/);
+        const rowIdx = idxM ? Math.max(0, parseInt(idxM[1], 10) - 1) : 0;
+        if (/файл|ссылк/i.test(low)) {
+            return { tabId: "tab-documents", selector: "#availDocsTable tbody tr .btn-attach-doc-file", index: rowIdx, fallback: "#availDocsTable" };
+        }
+        return { tabId: "tab-documents", selector: "#availDocsTable tbody tr", index: rowIdx, fallback: "#availDocsTable" };
+    }
+
+    // Раздел 2 / Сведения об объекте
+    if (/раздел 2\b|объект|objectinfo/i.test(txt)) {
+        if (/наименование/i.test(low)) return { tabId: "tab-object", selector: "#objName" };
+        if (/адрес|местоположен/i.test(low)) return { tabId: "tab-object", selector: "#objAddressNote" };
+        if (/регион/i.test(low)) return { tabId: "tab-object", selector: "#objRegionCode" };
+        if (/протяженность/i.test(low)) return { tabId: "tab-object", selector: "#linearLength" };
+        if (/классификатор|назначение/i.test(low)) return { tabId: "tab-object", selector: "#objFunctionsClass" };
+        return { tabId: "tab-object", selector: "#objName" };
+    }
+
+    // Раздел 5 / Цели и задачи
+    if (/раздел 5\b|цели и задачи|purposes|tasks/i.test(txt)) {
+        if (/задач/i.test(low)) return { tabId: "tab-purposes", selector: "#tasksContainer" };
+        return { tabId: "tab-purposes", selector: "#purposesContainer" };
+    }
+
+    // Раздел 6 / Виды изысканий
+    if (/раздел 6\b|виды изысканий|engineeringsurveytypes/i.test(txt)) {
+        return { tabId: "tab-surveys", selector: "#basicSurveysList" };
+    }
+
+    // Раздел 7 / Границы
+    if (/раздел 7\b|границ|точ|boundaries/i.test(txt)) {
+        return { tabId: "tab-boundaries", selector: "#pointsTable" };
+    }
+
+    // Раздел 8 / Природные условия
+    if (/раздел 8\b|природн|опасн|dangerousnatural/i.test(txt)) {
+        return { tabId: "tab-natural", selector: "#tab-natural .card" };
+    }
+
+    // Раздел 9 / Требования
+    if (/раздел 9\b|требования|requirements/i.test(txt)) {
+        if (/точности/i.test(low)) return { tabId: "tab-requirements", selector: "#reqAccuracySecurity" };
+        if (/прогноз/i.test(low)) return { tabId: "tab-requirements", selector: "#reqForecast" };
+        if (/рекомендации|защит/i.test(low)) return { tabId: "tab-requirements", selector: "#reqSuggestions" };
+        if (/контроль/i.test(low)) return { tabId: "tab-requirements", selector: "#reqInsideControl" };
+        if (/передач/i.test(low)) return { tabId: "tab-requirements", selector: "#reqCompositionOrder" };
+        return { tabId: "tab-requirements", selector: "#tab-requirements .card" };
+    }
+
+    return null;
+}
+
+function navigateToErrorTarget(errText) {
+    const target = resolveErrorTarget(errText);
+    document.getElementById("errorsModal")?.classList.remove("show");
+    if (!target) return;
+
+    switchTab(target.tabId);
+
+    setTimeout(() => {
+        let el = null;
+        if (target.selector) {
+            const matches = document.querySelectorAll(target.selector);
+            el = matches[target.index || 0] || matches[0] || null;
+        }
+        if (!el && target.fallback) {
+            el = document.querySelector(target.fallback);
+        }
+        if (!el) {
+            el = document.getElementById(target.tabId);
+        }
+        if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.classList.remove("error-highlight-pulse");
+            void el.offsetWidth;
+            el.classList.add("error-highlight-pulse");
+            setTimeout(() => el.classList.remove("error-highlight-pulse"), 2600);
+            if (typeof el.focus === "function" && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) {
+                el.focus({ preventScroll: true });
+            }
+        }
+    }, 80);
+}
+
 function showErrorsModal(canForceDownload = false) {
     const list = document.getElementById("errorsModalList");
     list.innerHTML = "";
     validationErrors.forEach(err => {
         const li = document.createElement("li");
-        li.textContent = err;
+        const span = document.createElement("span");
+        span.className = "error-msg-text";
+        span.textContent = err;
+        li.appendChild(span);
+
+        const target = resolveErrorTarget(err);
+        if (target) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-goto-error";
+            btn.innerHTML = '<i class="fa-solid fa-arrow-right"></i> Перейти';
+            btn.title = "Перейти к пункту с ошибкой";
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                navigateToErrorTarget(err);
+            });
+            li.appendChild(btn);
+            li.addEventListener("click", () => navigateToErrorTarget(err));
+        }
+
         list.appendChild(li);
     });
     const forceBtn = document.getElementById("btnForceDownloadXml");
     if (forceBtn) {
-        forceBtn.style.display = canForceDownload ? "inline-flex" : "none";
+        forceBtn.style.display = validationErrors.length > 0 ? "inline-flex" : "none";
     }
     document.getElementById("errorsModal").classList.add("show");
 }
@@ -2939,11 +3192,11 @@ function handleImportedFiles(fileList) {
     if (files.length === 0) return;
 
     const xmlFiles = files.filter(f => /\.xml$/i.test(f.name));
-    const docxFiles = files.filter(f => /\.docx$/i.test(f.name));
-    const legacyDocFiles = files.filter(f => /\.doc$/i.test(f.name));
+    const aiExtraRe = /\.(doc|pdf|txt|md|rtf|csv|html?|xlsx|odt|png|jpe?g|webp)$/i;
+    const tzFiles = files.filter(f => /\.docx$/i.test(f.name) || aiExtraRe.test(f.name));
 
-    if (xmlFiles.length > 0 && docxFiles.length > 0) {
-        showToast("Выберите либо один XML-файл, либо от 1 до 4 файлов Word (.docx) отдельно.", "warning");
+    if (xmlFiles.length > 0 && tzFiles.length > 0) {
+        showToast("Выберите либо один XML-файл, либо файлы ТЗ (.docx, .doc, .pdf и др.) отдельно.", "warning");
         return;
     }
     if (xmlFiles.length > 0) {
@@ -2953,76 +3206,122 @@ function handleImportedFiles(fileList) {
         importXmlFile(xmlFiles[0]);
         return;
     }
-    if (docxFiles.length > 0) {
-        if (legacyDocFiles.length > 0) {
-            showToast("Файлы .doc пропущены (поддерживается только .docx). Пересохраните .doc в .docx в Word.", "warning");
-        }
-        importDocxFiles(docxFiles);
+    if (tzFiles.length > 0) {
+        importDocxFiles(tzFiles);
         return;
     }
-    if (legacyDocFiles.length > 0) {
-        showToast("Формат .doc (Word 97-2003) не поддерживается в браузере. Пересохраните файл в .docx", "warning");
-        return;
-    }
-    showToast("Неподдерживаемый формат файла. Используйте .xml или .docx", "warning");
+    showToast("Неподдерживаемый формат. Используйте .xml, .docx или (с ИИ) .doc, .pdf, .xlsx, .rtf, .txt, .odt, .html, сканы", "warning");
 }
 
 /**
- * Imports 1..4 Word (.docx) files, detects field discrepancies, and either
- * shows a resolution modal or populates the form directly.
+ * Imports 1..4 Word (.docx) or AI-supported (.doc, .pdf, .xlsx, .rtf, .txt, .odt, .html, images) files,
+ * detects field discrepancies, and either shows a resolution modal or populates the form directly.
  */
 async function importDocxFiles(fileList) {
     const allFiles = Array.from(fileList);
-    const hasLegacyDoc = allFiles.some(f => /\.doc$/i.test(f.name));
-    const docxFiles = allFiles.filter(f => /\.docx$/i.test(f.name));
+    const tzFiles = allFiles.filter(f => /\.(docx|doc|pdf|txt|md|rtf|csv|html?|xlsx|odt|png|jpe?g|webp)$/i.test(f.name));
+    const hasExtraFormats = tzFiles.some(f => !/\.docx$/i.test(f.name));
 
-    if (hasLegacyDoc && docxFiles.length === 0) {
-        showToast("Формат .doc не поддерживается напрямую в браузере. Пересохраните файлы в .docx в Word.", "warning");
+    if (tzFiles.length === 0) {
+        showToast("Выберите файлы ТЗ (.docx или с ИИ: .doc, .pdf, .xlsx, .rtf, .txt, .odt, сканы).", "warning");
         return;
     }
-    if (docxFiles.length === 0) {
-        showToast("Выберите файлы в формате .docx (до 4 файлов).", "warning");
-        return;
-    }
-    if (docxFiles.length > 4) {
+    if (tzFiles.length > 4) {
         showToast("Можно объединить не более 4 файлов за один раз — будут обработаны первые 4.", "warning");
-    }
-
-    if (typeof window.parseMultipleDocxFiles !== "function") {
-        showToast("Модуль разбора Word (.docx) не загружен.", "danger");
-        return;
     }
 
     try {
         const aiSettings = window.AIImporter ? window.AIImporter.loadSettings() : null;
         let result = null;
+        if (hasExtraFormats && !(aiSettings && aiSettings.enabled && aiSettings.model)) {
+            showToast("Для импорта .doc, .pdf, .xlsx, .rtf, .txt и сканов включите ИИ и выберите модель в «Настройках ИИ».", "warning");
+            return;
+        }
+        let timerId = null;
+        const progModal = document.getElementById("aiProgressModal");
+        const progStep = document.getElementById("aiProgressStep");
+        const progFill = document.getElementById("aiProgressFill");
+        const progPct = document.getElementById("aiProgressPercent");
+        const progTimer = document.getElementById("aiProgressTimer");
+        let currentPct = 5;
+        const startedAt = Date.now();
+
+        const updateProgress = (pct, msg) => {
+            currentPct = Math.max(currentPct, Math.min(100, pct));
+            if (progStep && msg) progStep.textContent = msg;
+            if (progFill) progFill.style.width = `${currentPct}%`;
+            if (progPct) progPct.textContent = `${currentPct}%`;
+        };
+        const closeProgress = () => {
+            if (timerId) { clearInterval(timerId); timerId = null; }
+            if (progModal) progModal.style.display = "none";
+        };
+
         if (aiSettings && aiSettings.enabled && aiSettings.model) {
+            if (progModal) {
+                updateProgress(5, `Подготовка файлов (${Math.min(tzFiles.length, 4)})...`);
+                if (progTimer) progTimer.textContent = "00:00";
+                progModal.style.display = "flex";
+                timerId = setInterval(() => {
+                    const sec = Math.floor((Date.now() - startedAt) / 1000);
+                    const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+                    const ss = String(sec % 60).padStart(2, "0");
+                    if (progTimer) progTimer.textContent = `${mm}:${ss}`;
+                    if (currentPct >= 40 && currentPct < 78) {
+                        updateProgress(currentPct + 1, null);
+                    }
+                }, 1000);
+            }
+
             try {
-                showToast(`ИИ-разбор Word-файлов (${Math.min(docxFiles.length, 4)}) через ${aiSettings.model}...`, "info");
-                result = await window.AIImporter.parseDocxWithAI(docxFiles.slice(0, 4), aiSettings);
+                const fn = window.AIImporter.parseFilesWithAI || window.AIImporter.parseDocxWithAI;
+                result = await fn(tzFiles.slice(0, 4), aiSettings, updateProgress);
+                updateProgress(90, "Дополнение реквизитов из ЕГРЮЛ...");
             } catch (aiErr) {
-                console.warn("AI import failed, falling back to local parser:", aiErr);
-                showToast(`Ошибка ИИ (${aiErr.message}). Переключаюсь на локальный парсер...`, "warning");
+                console.warn("AI import failed:", aiErr);
+                closeProgress();
+                if (hasExtraFormats) {
+                    showToast(`Ошибка ИИ при разборе файла: ${aiErr.message}`, "danger");
+                    return;
+                }
+                showToast(`Ошибка ИИ (${aiErr.message}). Переключаюсь на локальный парсер .docx...`, "warning");
             }
         }
         if (!result) {
-            showToast(`Разбор Word-файлов (${Math.min(docxFiles.length, 4)})...`, "info");
-            result = await window.parseMultipleDocxFiles(docxFiles.slice(0, 4));
+            if (typeof window.parseMultipleDocxFiles !== "function") {
+                closeProgress();
+                showToast("Модуль разбора Word (.docx) не загружен.", "danger");
+                return;
+            }
+            showToast(`Разбор Word-файлов (${Math.min(tzFiles.length, 4)})...`, "info");
+            result = await window.parseMultipleDocxFiles(tzFiles.slice(0, 4));
         }
         const { merged, discrepancies, loadedFiles } = result;
 
+        let egrulRes = null;
         if (location.protocol.startsWith("http")) {
-            await enrichMergedWithEgrul(merged);
+            updateProgress(92, "Загрузка реквизитов и адресов из ЕГРЮЛ...");
+            egrulRes = await enrichMergedWithEgrul(merged);
         }
+
+        updateProgress(100, "Заполнение формы...");
+        closeProgress();
 
         if (discrepancies && discrepancies.length > 0) {
             pendingDocxMergeResult = result;
             showDiscrepanciesModal(result);
+            if (egrulRes?.warningMsg) showToast(egrulRes.warningMsg, "warning");
         } else {
             populateForm(merged, true);
-            showToast(`Успешно импортировано из Word (${loadedFiles.length} файл(а)) без разночтений!`, "success");
+            if (egrulRes?.warningMsg) {
+                showToast(`Импорт завершён, но ${egrulRes.warningMsg}`, "warning");
+            } else {
+                showToast(`Успешно импортировано (${loadedFiles.length} файл(а)) без разночтений!`, "success");
+            }
         }
     } catch (e) {
+        const pm = document.getElementById("aiProgressModal");
+        if (pm) pm.style.display = "none";
         console.error("DOCX import error:", e);
         showToast(`Ошибка импорта Word: ${e.message}`, "danger");
     }
@@ -3591,6 +3890,9 @@ function initAiSettingsModal() {
     const inpCustomUrl = document.getElementById("aiCustomUrlInput");
     const inpApiKey = document.getElementById("aiApiKeyInput");
     const selModel = document.getElementById("aiModelSelect");
+    const inpManualModel = document.getElementById("aiManualModelInput");
+    const btnLoadTxt = document.getElementById("btnLoadAiTxt");
+    const inpTxtFile = document.getElementById("aiTxtFileInput");
     const statusEl = document.getElementById("aiModelStatus");
 
     if (!modal || !btnOpen) return;
@@ -3612,10 +3914,64 @@ function initAiSettingsModal() {
         if (s.model) {
             selModel.innerHTML = `<option value="${escapeHtml(s.model)}">${escapeHtml(s.model)}</option>`;
             selModel.value = s.model;
+            if (inpManualModel) inpManualModel.value = s.model;
+        } else if (inpManualModel) {
+            inpManualModel.value = "";
         }
         updateProviderUI();
         modal.style.display = "flex";
     }
+
+    selModel?.addEventListener("change", () => {
+        if (inpManualModel && selModel.value) inpManualModel.value = selModel.value;
+    });
+
+    btnLoadTxt?.addEventListener("click", () => inpTxtFile?.click());
+    inpTxtFile?.addEventListener("change", async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const txt = await f.text();
+        const lines = txt.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#"));
+        let srv = "", key = "", mod = "", kv = false;
+        lines.forEach(ln => {
+            const m = ln.match(/^([a-zA-Zа-яА-Я0-9_\-\s]+?)\s*[:=]\s*(.+)$/);
+            if (m) {
+                const k = m[1].toLowerCase();
+                const v = m[2].trim().replace(/^['"]|['"]$/g, "");
+                if (/server|url|base_url|endpoint|сервер|адрес/.test(k)) { srv = v; kv = true; }
+                else if (/key|token|api_key|apikey|ключ|токен/.test(k)) { key = v; kv = true; }
+                else if (/model|модель/.test(k)) { mod = v; kv = true; }
+            }
+        });
+        if (!kv) {
+            if (lines[0]) srv = lines[0];
+            if (lines[1]) key = lines[1];
+            if (lines[2]) mod = lines[2];
+        }
+        if (srv) {
+            const low = srv.toLowerCase();
+            if (low.includes("generativelanguage.googleapis.com")) selProvider.value = "gemini";
+            else if (low.includes("api.openai.com")) selProvider.value = "openai";
+            else if (low.includes("api.deepseek.com")) selProvider.value = "deepseek";
+            else if (low.includes("openrouter.ai")) selProvider.value = "openrouter";
+            else if (low.includes("anthropic.com")) selProvider.value = "anthropic";
+            else {
+                selProvider.value = "custom";
+                inpCustomUrl.value = srv;
+            }
+            updateProviderUI();
+        }
+        if (key) inpApiKey.value = key;
+        if (mod) {
+            selModel.innerHTML = `<option value="${escapeHtml(mod)}">${escapeHtml(mod)}</option>`;
+            selModel.value = mod;
+            if (inpManualModel) inpManualModel.value = mod;
+        }
+        chkEnabled.checked = true;
+        statusEl.textContent = `Загружено из ${f.name}`;
+        statusEl.style.color = "var(--success, #16a34a)";
+        e.target.value = "";
+    });
 
     function closeModal() {
         modal.style.display = "none";
@@ -3660,11 +4016,12 @@ function initAiSettingsModal() {
     });
 
     btnSave?.addEventListener("click", () => {
+        const chosenModel = (inpManualModel?.value || "").trim() || selModel.value;
         const settings = {
             enabled: chkEnabled.checked,
             provider: selProvider.value,
             apiKey: inpApiKey.value.trim(),
-            model: selModel.value,
+            model: chosenModel,
             customBaseUrl: inpCustomUrl.value.trim()
         };
         window.AIImporter.saveSettings(settings);
@@ -3704,9 +4061,10 @@ async function enrichOrgAndRepFromEgrul(org, rep, fallbackRegion = "", cache = n
     const query = (org.inn || org.ogrn || org.abbreviatedName || org.fullName || "").trim();
     if (!query || /"Заказчик"|"Изыскатель"/.test(query)) return false;
 
-    const hasStreetAddr = (s) => /\d{6}|ул\.|пр\.|пер\.|д\.|бул\.|шоссе|наб\.|пл\./i.test(s || "");
+    const hasStreetAddr = (s) => /\d{6}|(?:^|[\s,])(?:ул|улица|пр|проспект|пер|переулок|д|дом|бул|шоссе|наб|пл|кв|оф|пом)\.?/i.test(s || "");
     const needsAddr = !org.note || (!hasStreetAddr(org.note));
-    const needsData = !org.inn || !org.kpp || !org.ogrn || !org.fullName || needsAddr || (rep && (!rep.surname || /^Директор$/i.test(rep.surname)));
+    const needsRepName = rep && (!rep.surname || /^Директор$/i.test(rep.surname) || !rep.name || /^[А-ЯЁ]\.?$/.test(rep.name));
+    const needsData = !org.inn || !org.kpp || !org.ogrn || !org.fullName || needsAddr || needsRepName;
     if (!needsData) return false;
 
     const reg = org.regionCode || fallbackRegion || "";
@@ -3731,9 +4089,12 @@ async function enrichOrgAndRepFromEgrul(org, rep, fallbackRegion = "", cache = n
     if (isAbbrevFullName && info.fullName) { org.fullName = formatLegalFullName(info.fullName); changed = true; }
     if (!org.abbreviatedName && info.name) { org.abbreviatedName = info.name; changed = true; }
     if (!org.regionCode && info.regionCode) { org.regionCode = info.regionCode; changed = true; }
-    if (info.address && (!org.note || (!hasStreetAddr(org.note) && hasStreetAddr(info.address)))) {
+    if (info.address && (!org.note || (!hasStreetAddr(org.note) && (hasStreetAddr(info.address) || info.address.length > org.note.length)))) {
         org.note = info.address;
         changed = true;
+    }
+    if (info.addressSource === "region_only" && info.addressDebug) {
+        org._egrulDebug = info.addressDebug;
     }
     if (!org.postIndex && info.postIndex) { org.postIndex = info.postIndex; }
 
@@ -3793,9 +4154,11 @@ async function enrichMergedWithEgrul(merged) {
         }
     }
 
-    if (updated) {
-        showToast("Недостающие реквизиты (ИНН, КПП, ОГРН, руководитель) подтянуты из ЕГРЮЛ.", "info");
-    }
+    const dbgList = [...cache.values()].filter(v => v && v.addressSource === "region_only" && v.addressDebug).map(v => v.addressDebug);
+    const warningMsg = dbgList.length > 0
+        ? `ФНС/ЕГРЮЛ не отдала улицу (${dbgList[0]}).`
+        : "";
+    return { updated, warningMsg };
 }
 
 function initEgrulButtons() {
@@ -3838,7 +4201,7 @@ function initEgrulButtons() {
         if (regionEl && info.regionCode) regionEl.value = info.regionCode;
 
         const addrEl = document.getElementById("authorAddressNote");
-        if (addrEl && info.address && (!addrEl.value.trim() || /\d{6}|ул\.|д\./i.test(info.address))) {
+        if (addrEl && info.address && (!addrEl.value.trim() || /\d{6}|(?:ул|улица|пр|пер|д|дом|оф|пом)\.?/i.test(info.address) || (info.address.length > addrEl.value.trim().length && info.addressSource !== "region_only"))) {
             addrEl.value = info.address;
         }
 
@@ -3854,7 +4217,13 @@ function initEgrulButtons() {
         if (posEl && info.directorPosition && (!posEl.value.trim() || posEl.value.trim() === "Директор")) {
             posEl.value = info.directorPosition;
         }
-        showToast(`Данные «${info.name || info.fullName}» загружены из ЕГРЮЛ.`, "success");
+        if (info.addressSource === "region_only") {
+            const dbg = info.addressDebug ? ` [${info.addressDebug}]` : "";
+            console.warn("EGRUL region_only addressDebug:", info.addressDebug);
+            showToast(`Данные «${info.name || info.fullName}» загружены (ФНС отдала только регион без улицы${dbg}).`, "warning");
+        } else {
+            showToast(`Данные «${info.name || info.fullName}» загружены из ЕГРЮЛ.`, "success");
+        }
     });
 }
 

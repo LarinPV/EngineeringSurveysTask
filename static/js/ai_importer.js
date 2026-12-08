@@ -172,6 +172,11 @@
 Тебе переданы полные тексты 1–4 файлов Word (.docx) с техническими заданиями (ТЗ) на разные виды инженерных изысканий по одному объекту.
 Твоя задача: глубоко проанализировать ВСЕ документы, объединить их в единое максимально подробное ТЗ, выявить возможные разночтения между файлами и вернуть СТРОГИЙ валидный JSON (без markdown-обёрток и комментариев).
 
+СТРОГО БЕЗ СВОИХ ДОПОЛНЕНИЙ И ПРЕДПОЛОЖЕНИЙ:
+- Извлекай ТОЛЬКО факты, цифры, адреса и требования, которые прямо написаны в текстах исходных ТЗ.
+- НИЧЕГО не додумывай от себя и не вставляй служебные пометки вроде «Уточнено по разночтениям» или предположения; если сведений нет в тексте — оставляй "" или [].
+- Если в одном из ТЗ (например, ИГМИ) указан полный юридический адрес заказчика или исполнителя (с индексом, улицей, домом), обязательно перенеси его целиком в customer.address / researcher.address.
+
 СХЕМА JSON И ДОПУСТИМЫЕ ЗНАЧЕНИЯ:
 {
   "docNumber": "номер ТЗ или договора (без '№'), например 20-10/2026-ИИ",
@@ -189,7 +194,7 @@
   "dangerousIndustrialObject": "Не относится к опасным производственным объектам (или класс ОПО если относится)",
   "fireDangerCategory": "строго одно из: Категория не устанавливается | А | Б | В | Г | Д",
   "peoplePermanentStay": "строго: да | нет",
-  "designFeatures": "развёрнутое описание конструктивных особенностей, габаритов, площади участка, этажности, нагрузок, фундамента и примечаний о разночтениях",
+  "designFeatures": "описание конструктивных особенностей, габаритов, площади участка, этажности, нагрузок и фундамента строго из ТЗ",
   "width": 20.0,
   "length": 40.0,
   "height": 12.0,
@@ -261,7 +266,7 @@
     "suggestions": "требования к выводам, предложениям и инженерной защите",
     "insideControlQuality": "порядок внутреннего контроля качества",
     "compositionOrderTransfer": "состав, формат, число экземпляров (бумага/электронный вид) и порядок передачи отчётной документации",
-    "modelFormat": "PDF / DWG (или указанный в ТЗ формат)",
+    "modelFormat": "требования к информационной модели (BIM/ИМ) из ТЗ, если явно указаны, иначе 'не требуется'",
     "usedNorms": ["СП 47.13330.2016", "СП 22.13330.2016", "...все упомянутые в файлах СП, ГОСТ, СанПиН"]
   },
   "availableDocuments": [
@@ -282,7 +287,7 @@
 ${filesText}`;
     }
 
-    async function callProviderChat(settings, promptText) {
+    async function callProviderChat(settings, promptText, imageParts = []) {
         const { provider: providerId, apiKey, model, customBaseUrl } = settings;
         const provider = PROVIDERS[providerId];
         if (!provider) throw new Error("Неизвестный провайдер ИИ.");
@@ -291,11 +296,15 @@ ${filesText}`;
 
         if (providerId === "gemini") {
             const url = `${provider.defaultBaseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+            const parts = [{ text: promptText }];
+            imageParts.forEach(img => {
+                parts.push({ inline_data: { mime_type: img.mimeType, data: img.base64 } });
+            });
             const resp = await fetch(url, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    contents: [{ parts: [{ text: promptText }] }],
+                    contents: [{ parts }],
                     generationConfig: { temperature: 0.1, maxOutputTokens: 8192, responseMimeType: "application/json" }
                 })
             });
@@ -306,6 +315,15 @@ ${filesText}`;
 
         if (providerId === "anthropic") {
             const url = `${provider.defaultBaseUrl}/messages`;
+            const content = imageParts.length
+                ? [
+                    ...imageParts.map(img => ({
+                        type: "image",
+                        source: { type: "base64", media_type: img.mimeType, data: img.base64 }
+                    })),
+                    { type: "text", text: promptText }
+                ]
+                : promptText;
             const resp = await fetch(url, {
                 method: "POST",
                 headers: {
@@ -318,7 +336,7 @@ ${filesText}`;
                     model,
                     max_tokens: 8192,
                     temperature: 0.1,
-                    messages: [{ role: "user", content: promptText }]
+                    messages: [{ role: "user", content }]
                 })
             });
             const data = await resp.json().catch(() => ({}));
@@ -333,6 +351,16 @@ ${filesText}`;
         const headers = { "Content-Type": "application/json" };
         if (key) headers["Authorization"] = `Bearer ${key}`;
 
+        const userContent = imageParts.length
+            ? [
+                { type: "text", text: promptText },
+                ...imageParts.map(img => ({
+                    type: "image_url",
+                    image_url: { url: `data:${img.mimeType};base64,${img.base64}` }
+                }))
+            ]
+            : promptText;
+
         const resp = await fetch(`${baseUrl}/chat/completions`, {
             method: "POST",
             headers,
@@ -342,7 +370,7 @@ ${filesText}`;
                 max_tokens: 8192,
                 messages: [
                     { role: "system", content: "Ты эксперт по инженерным изысканиям и XML-схеме Минстроя РФ. Отвечай ТОЛЬКО валидным JSON без markdown и пояснений." },
-                    { role: "user", content: promptText }
+                    { role: "user", content: userContent }
                 ]
             })
         });
@@ -364,18 +392,294 @@ ${filesText}`;
         return JSON.parse(cleaned);
     }
 
-    async function parseDocxWithAI(fileList, settings) {
-        if (typeof global.extractRawTextFromDocxFiles !== "function") {
-            throw new Error("Функция извлечения текста из .docx недоступна.");
+    async function loadPdfJsInBrowser() {
+        if (global.pdfjsLib) return global.pdfjsLib;
+        await new Promise((resolve, reject) => {
+            const s = document.createElement("script");
+            s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+            s.onload = resolve;
+            s.onerror = () => reject(new Error("Не удалось загрузить pdf.js для чтения PDF в браузере."));
+            document.head.appendChild(s);
+        });
+        global.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        return global.pdfjsLib;
+    }
+
+    async function extractPdfText(file) {
+        const buf = await file.arrayBuffer();
+        if (location.protocol.startsWith("http")) {
+            try {
+                const resp = await fetch("/api/extract-pdf", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/pdf" },
+                    body: buf
+                });
+                if (resp.ok) {
+                    const data = await resp.json().catch(() => ({}));
+                    if (data.ok && data.text) {
+                        return { fileName: file.name, text: data.text, bestImage: null };
+                    }
+                }
+            } catch (e) {
+                console.warn("Server /api/extract-pdf unavailable, falling back to browser pdf.js:", e);
+            }
         }
-        const extracted = await global.extractRawTextFromDocxFiles(fileList);
+        const pdfjsLib = await loadPdfJsInBrowser();
+        const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+        const pages = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+            const page = await doc.getPage(i);
+            const content = await page.getTextContent();
+            const str = content.items.map(it => it.str).join(" ").replace(/\s+/g, " ").trim();
+            if (str) pages.push(str);
+        }
+        const text = pages.join("\n\n");
+        if (!text) {
+            throw new Error(`В файле ${file.name} не найден текстовый слой (возможно, это скан — загрузите страницу как PNG/JPG или распознайте PDF).`);
+        }
+        return { fileName: file.name, text, bestImage: null };
+    }
+
+    async function extractLegacyDocText(file) {
+        const buf = await file.arrayBuffer();
+        if (location.protocol.startsWith("http")) {
+            try {
+                const resp = await fetch("/api/extract-doc", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/msword" },
+                    body: buf
+                });
+                if (resp.ok) {
+                    const data = await resp.json().catch(() => ({}));
+                    if (data.ok && data.text) {
+                        return { fileName: file.name, text: data.text, bestImage: null };
+                    }
+                }
+            } catch (e) {
+                console.warn("Server /api/extract-doc unavailable, falling back to browser .doc scanner:", e);
+            }
+        }
+        const reRun = /[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9\s.,:;!?"'«»()\-–—/№%]{12,}/g;
+        const chunks = [];
+        const u16 = new TextDecoder("utf-16le").decode(buf);
+        const m16 = u16.match(reRun) || [];
+        m16.forEach(s => {
+            const clean = s.replace(/\s+/g, " ").trim();
+            if (clean.length >= 12) chunks.push(clean);
+        });
+        if (chunks.join("").length < 200) {
+            const cp = new TextDecoder("windows-1251").decode(buf);
+            const mcp = cp.match(reRun) || [];
+            mcp.forEach(s => {
+                const clean = s.replace(/\s+/g, " ").trim();
+                if (clean.length >= 12 && !chunks.includes(clean)) chunks.push(clean);
+            });
+        }
+        const text = chunks.join("\n").trim();
+        if (!text) {
+            throw new Error(`Не удалось извлечь текст из ${file.name}. Пересохраните файл в .docx.`);
+        }
+        return { fileName: file.name, text, bestImage: null };
+    }
+
+    async function extractPlainTextSmart(file) {
+        const buf = await file.arrayBuffer();
+        let text = new TextDecoder("utf-8").decode(buf);
+        if ((text.match(/\uFFFD/g) || []).length > 3) {
+            try {
+                text = new TextDecoder("windows-1251").decode(buf);
+            } catch (e) {}
+        }
+        return text;
+    }
+
+    function extractRtfText(rawRtf) {
+        const cp1251 = new TextDecoder("windows-1251");
+        let s = rawRtf
+            .replace(/\{\\\*\\[^}]*\}/g, " ")
+            .replace(/\\(?:fonttbl|colortbl|stylesheet|info|pict|object)[^}]*\}/g, " ")
+            .replace(/\\par\b|\\line\b/g, "\n")
+            .replace(/\\tab\b/g, "\t")
+            .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => cp1251.decode(new Uint8Array([parseInt(hex, 16)])))
+            .replace(/\\u(-?\d+)\??/g, (_, code) => {
+                const n = parseInt(code, 10);
+                return String.fromCharCode(n < 0 ? n + 65536 : n);
+            })
+            .replace(/\\[a-zA-Z]+-?\d*\s?/g, "")
+            .replace(/[{}]/g, "");
+        return s.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    }
+
+    function extractHtmlText(rawHtml) {
+        const doc = new DOMParser().parseFromString(rawHtml, "text/html");
+        doc.querySelectorAll("script, style").forEach(el => el.remove());
+        return (doc.body?.innerText || doc.body?.textContent || "").replace(/\s+\n/g, "\n").trim();
+    }
+
+    async function unzipXmlEntries(arrayBuffer, filterFn) {
+        const bytes = new Uint8Array(arrayBuffer);
+        const view = new DataView(arrayBuffer);
+        let eocdOffset = -1;
+        for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+            if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+                eocdOffset = i;
+                break;
+            }
+        }
+        if (eocdOffset === -1) throw new Error("Некорректный ZIP-архив.");
+        const totalEntries = view.getUint16(eocdOffset + 10, true);
+        let offset = view.getUint32(eocdOffset + 16, true);
+        const decoder = new TextDecoder("utf-8");
+        const out = {};
+
+        for (let idx = 0; idx < totalEntries; idx++) {
+            if (offset + 46 > bytes.length || view.getUint32(offset, true) !== 0x02014b50) break;
+            const method = view.getUint16(offset + 10, true);
+            const compSize = view.getUint32(offset + 20, true);
+            const nameLen = view.getUint16(offset + 28, true);
+            const extraLen = view.getUint16(offset + 30, true);
+            const commLen = view.getUint16(offset + 32, true);
+            const localOff = view.getUint32(offset + 42, true);
+            const fileName = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+            offset += 46 + nameLen + extraLen + commLen;
+
+            if (!filterFn(fileName)) continue;
+            const lhNameLen = view.getUint16(localOff + 26, true);
+            const lhExtraLen = view.getUint16(localOff + 28, true);
+            const dataStart = localOff + 30 + lhNameLen + lhExtraLen;
+            const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+            let u8;
+            if (method === 0) {
+                u8 = rawSlice;
+            } else if (method === 8 && typeof DecompressionStream !== "undefined") {
+                const ds = new DecompressionStream("deflate-raw");
+                const stream = new Blob([rawSlice]).stream().pipeThrough(ds);
+                u8 = new Uint8Array(await new Response(stream).arrayBuffer());
+            } else {
+                continue;
+            }
+            out[fileName] = decoder.decode(u8);
+        }
+        return out;
+    }
+
+    async function extractXlsxOrOdtText(file, ext) {
+        const buf = await file.arrayBuffer();
+        const parser = new DOMParser();
+        if (ext === "odt") {
+            const entries = await unzipXmlEntries(buf, n => n === "content.xml");
+            const xml = entries["content.xml"] || "";
+            const doc = parser.parseFromString(xml, "application/xml");
+            const lines = [];
+            doc.querySelectorAll("p, h, table-row").forEach(el => {
+                const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+                if (t) lines.push(t);
+            });
+            return lines.join("\n");
+        }
+        const entries = await unzipXmlEntries(buf, n => n === "xl/sharedStrings.xml" || /^xl\/worksheets\/sheet\d+\.xml$/i.test(n));
+        const shared = [];
+        if (entries["xl/sharedStrings.xml"]) {
+            const sDoc = parser.parseFromString(entries["xl/sharedStrings.xml"], "application/xml");
+            sDoc.querySelectorAll("si").forEach(si => shared.push((si.textContent || "").trim()));
+        }
+        const rowsOut = [];
+        Object.keys(entries).filter(k => k.startsWith("xl/worksheets/")).sort().forEach(k => {
+            const doc = parser.parseFromString(entries[k], "application/xml");
+            doc.querySelectorAll("row").forEach(row => {
+                const cells = [];
+                row.querySelectorAll("c").forEach(c => {
+                    const tAttr = c.getAttribute("t");
+                    const vEl = c.querySelector("v, is");
+                    if (!vEl) return;
+                    let val = (vEl.textContent || "").trim();
+                    if (tAttr === "s" && /^\d+$/.test(val)) {
+                        val = shared[parseInt(val, 10)] || val;
+                    }
+                    if (val) cells.push(val);
+                });
+                if (cells.length) rowsOut.push(cells.join(" | "));
+            });
+        });
+        return rowsOut.join("\n");
+    }
+
+    async function fileToImagePart(file, ext) {
+        const buf = await file.arrayBuffer();
+        const u8 = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < u8.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        }
+        const mime = ext === "png" ? "image/png" : (ext === "webp" ? "image/webp" : "image/jpeg");
+        return { mimeType: mime, base64: btoa(bin) };
+    }
+
+    async function parseFilesWithAI(fileList, settings, onProgress = null) {
+        const report = (pct, msg) => {
+            if (typeof onProgress === "function") onProgress(pct, msg);
+        };
+        const filesArr = Array.from(fileList || []);
+        const docxFiles = filesArr.filter(f => /\.docx$/i.test(f.name));
+        const otherFiles = filesArr.filter(f => !/\.docx$/i.test(f.name));
+
+        const extracted = [];
+        const imageParts = [];
+
+        report(12, `Извлечение текста из файлов (${filesArr.length})...`);
+        if (docxFiles.length > 0) {
+            if (typeof global.extractRawTextFromDocxFiles !== "function") {
+                throw new Error("Функция извлечения текста из .docx недоступна.");
+            }
+            const docxRes = await global.extractRawTextFromDocxFiles(docxFiles);
+            extracted.push(...docxRes);
+        }
+
+        for (let i = 0; i < otherFiles.length; i++) {
+            const f = otherFiles[i];
+            report(15 + Math.round(((i + 1) / Math.max(otherFiles.length, 1)) * 15), `Чтение файла ${f.name}...`);
+            const ext = (f.name.split(".").pop() || "").toLowerCase();
+            if (ext === "pdf") {
+                extracted.push(await extractPdfText(f));
+            } else if (ext === "doc") {
+                extracted.push(await extractLegacyDocText(f));
+            } else if (["txt", "md", "csv", "json"].includes(ext)) {
+                const text = await extractPlainTextSmart(f);
+                extracted.push({ fileName: f.name, text, bestImage: null });
+            } else if (ext === "rtf") {
+                const raw = await extractPlainTextSmart(f);
+                extracted.push({ fileName: f.name, text: extractRtfText(raw), bestImage: null });
+            } else if (ext === "html" || ext === "htm") {
+                const raw = await extractPlainTextSmart(f);
+                extracted.push({ fileName: f.name, text: extractHtmlText(raw), bestImage: null });
+            } else if (ext === "xlsx" || ext === "odt") {
+                const text = await extractXlsxOrOdtText(f, ext);
+                extracted.push({ fileName: f.name, text, bestImage: null });
+            } else if (["png", "jpg", "jpeg", "webp"].includes(ext)) {
+                const imgPart = await fileToImagePart(f, ext);
+                imageParts.push(imgPart);
+                extracted.push({
+                    fileName: f.name,
+                    text: `[Приложено изображение-скан документа: ${f.name}. Распознай текст с изображения.]`,
+                    bestImage: { ext: ext === "jpeg" ? "jpg" : ext, base64: imgPart.base64, size: f.size }
+                });
+            }
+        }
+
+        if (extracted.length === 0) {
+            throw new Error("Нет подходящих файлов для разбора ИИ.");
+        }
+
         const perFileLimit = extracted.length > 1 ? 30000 : 80000;
         const combinedText = extracted
             .map((item, idx) => `=== ФАЙЛ ${idx + 1}: ${item.fileName} ===\n${item.text.slice(0, perFileLimit)}`)
             .join("\n\n");
 
         const prompt = buildExtractionPrompt(combinedText);
-        const rawReply = await callProviderChat(settings, prompt);
+        report(40, `Анализ документов через ИИ (${settings.model})...`);
+        const rawReply = await callProviderChat(settings, prompt, imageParts);
+        report(82, "Обработка ответа ИИ и сборка структуры ТЗ...");
         const aiData = extractJsonFromText(rawReply);
 
         const regionCode = String(aiData.regionCode || "77").padStart(2, "0");
@@ -400,13 +704,32 @@ ${filesText}`;
             oktmoName: defOktmoName,
             note: custRaw.address || ""
         };
-        const customerRep = {
-            functionalRole: "Утверждено",
-            surname: custRaw.repSurname || "",
-            name: custRaw.repName || "",
-            patronymic: custRaw.repPatronymic || "",
-            position: custRaw.repPosition || "Директор"
+        const normalizeAiRep = (raw, functionalRole) => {
+            let surname = String(raw?.repSurname || raw?.surname || "").trim();
+            let name = String(raw?.repName || raw?.repFirstName || raw?.firstName || raw?.name || "").trim();
+            let patronymic = String(raw?.repPatronymic || raw?.patronymic || "").trim();
+            const position = String(raw?.repPosition || raw?.position || "Директор").trim();
+            if (surname && (!name || /\s/.test(surname))) {
+                const mInitFirst = surname.match(/^([А-ЯЁ])\.?\s*([А-ЯЁ])\.?\s+([А-ЯЁ][а-яёА-ЯЁ\-]{1,})$/);
+                const mSurFirst = surname.match(/^([А-ЯЁ][а-яёА-ЯЁ\-]{1,})\s+([А-ЯЁ])\.?\s*([А-ЯЁ])?\.?$/);
+                const mFull = surname.match(/^([А-ЯЁ][а-яёА-ЯЁ\-]{1,})\s+([А-ЯЁ][а-яё\-]{1,})(?:\s+([А-ЯЁ][а-яё\-]{1,}))?$/);
+                if (mInitFirst) {
+                    surname = mInitFirst[3];
+                    if (!name) name = mInitFirst[1] + ".";
+                    if (!patronymic) patronymic = mInitFirst[2] + ".";
+                } else if (mSurFirst) {
+                    surname = mSurFirst[1];
+                    if (!name) name = mSurFirst[2] + ".";
+                    if (!patronymic && mSurFirst[3]) patronymic = mSurFirst[3] + ".";
+                } else if (mFull) {
+                    surname = mFull[1];
+                    if (!name) name = mFull[2];
+                    if (!patronymic && mFull[3]) patronymic = mFull[3];
+                }
+            }
+            return { functionalRole, surname, name, patronymic, position };
         };
+        const customerRep = normalizeAiRep(custRaw, "Утверждено");
 
         const resRaw = aiData.researcher || {};
         const researcher = {
@@ -423,11 +746,7 @@ ${filesText}`;
             note: resRaw.address || ""
         };
         const researcherRep = {
-            functionalRole: "Согласовано",
-            surname: resRaw.repSurname || "",
-            name: resRaw.repName || "",
-            patronymic: resRaw.repPatronymic || "",
-            position: resRaw.repPosition || "Директор",
+            ...normalizeAiRep(resRaw, "Согласовано"),
             email: resRaw.email || ""
         };
 
@@ -550,7 +869,7 @@ ${filesText}`;
             tasks: Array.isArray(aiData.tasks) && aiData.tasks.length ? aiData.tasks : (basicSurveys[0]?.tasks || []),
             engineeringSurveyStage: aiData.stage === "6" ? "6" : "4",
             engineeringSurveyTypes: { basic: basicSurveys, special: [] },
-            technogenicImpacts: aiData.technogenicImpacts || "Согласно данным ТЗ на инженерные изыскания",
+            technogenicImpacts: aiData.technogenicImpacts || "уточняются при проведении инженерных изысканий",
             boundaries: {
                 imageType: bestImgObj ? bestImgObj.ext : "png",
                 imageData: bestImgObj ? bestImgObj.base64 : "",
@@ -574,7 +893,7 @@ ${filesText}`;
             },
             dangerousProcesses: {
                 processes: Array.isArray(aiData.dangerousProcesses) && aiData.dangerousProcesses.length ? aiData.dangerousProcesses : ["подтопление"],
-                additional: aiData.dangerousProcessesAdditional || "",
+                additional: aiData.dangerousProcessesAdditional || "уточняются при проведении инженерных изысканий",
                 permafrost: aiData.permafrost === "да" ? "да" : "нет",
                 specificSoils: Array.isArray(aiData.specificSoils) ? aiData.specificSoils : [],
                 specificSoilsAdditional: ""
@@ -586,7 +905,7 @@ ${filesText}`;
                 suggestions: reqRaw.suggestions || "Выводы предоставить в разделе Заключение технического отчета",
                 insideControlQuality: reqRaw.insideControlQuality || "Осуществляется исполнителем инженерных изысканий",
                 compositionOrderTransfer: reqRaw.compositionOrderTransfer || "В соответствии с условиями договора и СП 47.13330.2016",
-                modelFormat: reqRaw.modelFormat || "PDF / DWG",
+                modelFormat: reqRaw.modelFormat || "не требуется",
                 usedNorms: Array.isArray(reqRaw.usedNorms)
                     ? reqRaw.usedNorms
                         .filter(n => /(?:СП|ГОСТ|СанПиН|СНиП|РД|ВСН|ТСН|Федеральный\s+закон|Постановление|Приказ|Инструкция|ПУЭ|МДС|НПБ|№\s*\d)/i.test(String(n || "")))
@@ -623,6 +942,7 @@ ${filesText}`;
         loadSettings,
         saveSettings,
         fetchAvailableModels,
-        parseDocxWithAI
+        parseFilesWithAI,
+        parseDocxWithAI: parseFilesWithAI
     };
 })(window);

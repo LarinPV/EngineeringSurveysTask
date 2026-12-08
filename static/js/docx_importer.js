@@ -362,8 +362,8 @@
         if (!str) return null;
         const clean = str.replace(/\u00A0/g, " ").replace(/[_/\\|]+/g, " ");
 
-        // Pattern 1: И.О. Фамилия (dots required so "УТВЕРЖДАЮ Директор" or "СОГЛАСОВАНО Директор" never matches)
-        const reInitFirst = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ])\.\s*([А-ЯЁ])\.\s*([А-ЯЁ][а-яёА-ЯЁ\-]{1,})(?=$|[^А-ЯЁа-яё])/g;
+        // Pattern 1: И.О. Фамилия (optional second dot, e.g. "И.О. Иванов" or "И.О Иванов")
+        const reInitFirst = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ])\.\s*([А-ЯЁ])\.?\s+([А-ЯЁ][а-яёА-ЯЁ\-]{1,})(?=$|[^А-ЯЁа-яё])/g;
         let m;
         while ((m = reInitFirst.exec(clean)) !== null) {
             const sur = normalizeNamePart(m[3]);
@@ -372,8 +372,8 @@
             }
         }
 
-        // Pattern 2: Фамилия И.О. (dots required)
-        const reSurFirst = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ][а-яёА-ЯЁ\-]{1,})\s+([А-ЯЁ])\.\s*([А-ЯЁ])\.(?=$|[^А-ЯЁа-яё])/g;
+        // Pattern 2: Фамилия И.О. (optional second dot)
+        const reSurFirst = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ][а-яёА-ЯЁ\-]{1,})\s+([А-ЯЁ])\.\s*([А-ЯЁ])\.?(?=$|[^А-ЯЁа-яё])/g;
         while ((m = reSurFirst.exec(clean)) !== null) {
             const sur = normalizeNamePart(m[1]);
             if (!NON_SURNAME_RE.test(sur)) {
@@ -381,12 +381,37 @@
             }
         }
 
-        // Pattern 3: Full FIO: Фамилия Имя Отчество
+        // Pattern 3: Имя Отчество Фамилия (e.g. "Иван Иванович Иванов")
+        const reNamePatSur = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ][а-яё]{2,})\s+([А-ЯЁ][а-яё]{3,}(?:вич|вна|ич|на))\s+([А-ЯЁ][а-яёА-ЯЁ\-]{2,})(?=$|[^А-ЯЁа-яё])/g;
+        while ((m = reNamePatSur.exec(clean)) !== null) {
+            const sur = normalizeNamePart(m[3]);
+            if (!NON_SURNAME_RE.test(sur) && !NON_SURNAME_RE.test(m[1])) {
+                return { surname: sur, name: normalizeNamePart(m[1]), patronymic: normalizeNamePart(m[2]) };
+            }
+        }
+
+        // Pattern 4: Full FIO: Фамилия Имя Отчество
         const reFull = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ][а-яёА-ЯЁ\-]{2,})\s+([А-ЯЁ][а-яё]{2,})\s+([А-ЯЁ][а-яё]{3,})(?=$|[^А-ЯЁа-яё])/g;
         while ((m = reFull.exec(clean)) !== null) {
             const sur = normalizeNamePart(m[1]);
             if (!NON_SURNAME_RE.test(sur)) {
-                return { surname: sur, name: m[2], patronymic: m[3] };
+                return { surname: sur, name: normalizeNamePart(m[2]), patronymic: normalizeNamePart(m[3]) };
+            }
+        }
+
+        // Pattern 5: Single initial (И. Фамилия or Фамилия И.)
+        const reOneInitFirst = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ])\.\s*([А-ЯЁ][а-яёА-ЯЁ\-]{2,})(?=$|[^А-ЯЁа-яё])/g;
+        while ((m = reOneInitFirst.exec(clean)) !== null) {
+            const sur = normalizeNamePart(m[2]);
+            if (!NON_SURNAME_RE.test(sur)) {
+                return { surname: sur, name: m[1] + ".", patronymic: "" };
+            }
+        }
+        const reOneInitLast = /(?:^|[^А-ЯЁа-яёA-Za-z])([А-ЯЁ][а-яёА-ЯЁ\-]{2,})\s+([А-ЯЁ])\.(?=$|[^А-ЯЁа-яё])/g;
+        while ((m = reOneInitLast.exec(clean)) !== null) {
+            const sur = normalizeNamePart(m[1]);
+            if (!NON_SURNAME_RE.test(sur)) {
+                return { surname: sur, name: m[2] + ".", patronymic: "" };
             }
         }
         return null;
@@ -410,10 +435,10 @@
         const detectFromStr = (str) => {
             const found = [];
             if (/инженерно-геодезическ|топографо-геодезическ|топографическ\w*\s+съ[её]мк|игди/i.test(str)) found.push("1");
-            if (/инженерно-геологическ|\bиги\b/i.test(str)) found.push("2");
-            if (/инженерно-гидрометеорологическ|\bигми\b|гидрометеорологическ/i.test(str)) found.push("3");
-            if (/инженерно-экологическ|\bиэи\b/i.test(str)) found.push("4");
-            if (/инженерно-геотехническ|\bигти\b/i.test(str)) found.push("5");
+            if (/инженерно-геологическ|(?:^|[^а-яё])иги(?=$|[^а-яё])/i.test(str)) found.push("2");
+            if (/инженерно-гидрометеорологическ|(?:^|[^а-яё])игми(?=$|[^а-яё])|гидрометеорологическ/i.test(str)) found.push("3");
+            if (/инженерно-экологическ|(?:^|[^а-яё])иэи(?=$|[^а-яё])/i.test(str)) found.push("4");
+            if (/инженерно-геотехническ|(?:^|[^а-яё])игти(?=$|[^а-яё])/i.test(str)) found.push("5");
             return found;
         };
 
@@ -433,19 +458,19 @@
         const lower = text.toLowerCase();
         const isExplicitLinear = /линейн\w+\s+объект|линейн\w+\s+сооружен|протяженност\w+\s+трасс|ширина\s+полосы\s+съ[её]мк/i.test(lower);
         const hasBuildingParams = /этажност|количество\s+этажей|размеры\s+(?:здания|в\s+плане)|фундамент/i.test(lower);
-        const linearKeywords = /автомобильн\w+\s+дорог|газопровод|нефтепровод|трубопровод|теплотрасс|линия\s+электропередач|\bлэп\b|линия\s+связи|волс|железнодорожн|мостов\w+\s+переход/i.test(lower);
+        const linearKeywords = /автомобильн\w+\s+дорог|газопровод|нефтепровод|трубопровод|теплотрасс|линия\s+электропередач|(?:^|[^а-яё])лэп(?=$|[^а-яё])|линия\s+связи|волс|железнодорожн|мостов\w+\s+переход/i.test(lower);
 
         const isLinear = isExplicitLinear || (linearKeywords && !hasBuildingParams);
         let subType = "AutomobileRoad";
         if (/трубопровод|газопровод|нефтепровод|водопровод|канализац|теплосет|теплотрасс/i.test(lower)) subType = "Pipeline";
-        else if (/электропередач|\bлэп\b|вл\s+\d|кл\s+\d/i.test(lower)) subType = "LinePower";
+        else if (/электропередач|(?:^|[^а-яё])лэп(?=$|[^а-яё])|вл\s+\d|кл\s+\d/i.test(lower)) subType = "LinePower";
         else if (/связ|волс|кабель\s+связи/i.test(lower)) subType = "LineCommunication";
         else if (/железнодорож|ж\/д\s+путь/i.test(lower)) subType = "LineRailway";
         else if (/мост|путепровод|эстакад/i.test(lower)) subType = "Bridge";
 
         let lengthKm = "";
         const lenKmM = lower.match(/протяженност\w*[^0-9]{0,20}(\d+(?:[.,]\d+)?)\s*км/);
-        const lenMM = lower.match(/протяженност\w*[^0-9]{0,20}(\d+(?:[.,]\d+)?)\s*м\b/);
+        const lenMM = lower.match(/протяженност\w*[^0-9]{0,20}(\d+(?:[.,]\d+)?)\s*м(?=$|[^а-яё])/);
         if (lenKmM) lengthKm = parseFloat(lenKmM[1].replace(",", "."));
         else if (lenMM) lengthKm = parseFloat((parseFloat(lenMM[1].replace(",", ".")) / 1000).toFixed(3));
 
@@ -718,17 +743,25 @@
                 const depthM = val.match(/глубина\s+заложения[^\d\n]{0,40}(\d+(?:[.,]\d+)?)\s*м/i)
                     || val.match(/глубина[^\d\n.;]{0,20}(\d+(?:[.,]\d+)?)\s*м/i);
                 if (depthM) item.foundationDepth = parseFloat(depthM[1].replace(",", "."));
-                const loadM = val.match(/(\d+(?:[.,]\d+)?)\s*(?:тн|т\b|кн|кпа)/i);
-                if (loadM) item.soilLoad = parseFloat(loadM[1].replace(",", "."));
+                const loadM = val.match(/(\d+(?:[.,]\d+)?)\s*(тн|т(?=$|[^а-яё])|тс|кн|кпа)/i);
+                if (loadM) {
+                    let num = parseFloat(loadM[1].replace(",", "."));
+                    if (/^(тн|т|тс)$/i.test(loadM[2])) {
+                        num = Math.round(num * 9.80665);
+                    }
+                    item.soilLoad = num;
+                }
 
                 item.designFeatures = (item.designFeatures ? item.designFeatures + "\n" : "") + val;
             } else if (/^цели/i.test(kLower)) {
-                const lines = val.split("\n").map(s => s.trim()).filter(Boolean);
+                const lines = joinBrokenLines(val.split("\n"));
                 let mode = "purposes";
                 lines.forEach(line => {
-                    if (/^задач[аи]\s*[:\-]/i.test(line)) {
+                    if (/^задач(?:а|и|ей)(?=$|[^а-яё])(?:\s+(?:[а-яё\-]+\s+){0,4}изысканий)?\s*(?:является\s*[,:-]?|[:\-])/i.test(line)) {
                         mode = "tasks";
-                        const cleaned = line.replace(/^задач[аи]\s*[:\-]\s*/i, "").trim();
+                        const cleaned = line
+                            .replace(/^задач(?:а|и|ей)(?=$|[^а-яё])(?:\s+(?:[а-яё\-]+\s+){0,4}изысканий)?\s*(?:является\s*[,:-]?|[:\-])\s*/i, "")
+                            .trim();
                         if (cleaned) item.tasks.push(cleaned);
                     } else if (/^цел[ьи]\s*(?:изысканий)?\s*[:\-]/i.test(line)) {
                         mode = "purposes";
@@ -741,7 +774,7 @@
                     }
                 });
             } else if (/^задачи/i.test(kLower)) {
-                const lines = val.split("\n").map(s => s.trim()).filter(Boolean);
+                const lines = joinBrokenLines(val.split("\n"));
                 item.tasks.push(...lines);
             } else if (/^(?:инженерно-(?:геодезическ|геологическ|гидрометеорологическ|экологическ|геотехническ)|состав\s+работ|виды\s+(?:и\s+объемы\s+)?работ)/i.test(kLower) && !/документ|требован|отчет/i.test(kLower)) {
                 const scaleM = val.match(/1\s*:\s*(500|1000|2000|5000|10000|200|100|50)/);
@@ -752,8 +785,9 @@
                 if (csM) item.coordSysName = csM[1].toUpperCase();
                 if (/балтийская/i.test(val)) item.heightSysName = "Балтийская 1977";
 
-                const lines = val.split("\n").map(s => s.replace(/^[\d.]+\s+/, "").trim()).filter(s => s.length > 10 && !/^состав\s+работ:?$/i.test(s));
-                if (lines.length) item.tasks.push(...lines.slice(0, 10));
+                const rawLines = val.split("\n").map(s => s.replace(/^[\d.]+\s+/, "").trim()).filter(s => s && !/^состав\s+работ:?$/i.test(s));
+                const lines = joinBrokenLines(rawLines).filter(s => s.length > 10);
+                if (lines.length) item.tasks.push(...lines);
                 item.surveyAdditional = (item.surveyAdditional ? item.surveyAdditional + "\n" : "") + val;
             } else if (/перечень\s+нормативных|нормативн\w+\s+документ|нтд/i.test(kLower)) {
                 const lines = val.split(/\n|;/)
@@ -768,6 +802,9 @@
                 item.suggestions = val;
             } else if (/требования\s+к\s+отч[её]т|требования\s+к\s+материалам|составу,\s*срокам|форм\w+\s+предоставления/i.test(kLower)) {
                 item.compositionOrderTransfer = val;
+                if (/срокам/i.test(kLower) && /договор|график/i.test(val)) {
+                    item.timePeriod = val.trim();
+                }
             } else if (/особые\s+требования|дополнительные\s+требования/i.test(kLower)) {
                 const trimmedVal = val.trim();
                 if (trimmedVal && !/^(?:нет|отсутств\w*|не\s+требуются|не\s+предъявляются)\.?$/i.test(trimmedVal)) {
@@ -790,7 +827,7 @@
             ["оползни", /оползн/i],
             ["пучение", /пучени|сезонн\w+\s+промерз/i],
             ["обвалы", /обвал/i],
-            ["сели", /\bсел[иь]/i],
+            ["сели", /(?:^|[^а-яё])сел(?:и|ей|ями)(?=$|[^а-яё])/i],
             ["переработка берегов", /переработк\w+\s+берег/i],
             ["термокарст", /термокарст/i]
         ];
@@ -806,7 +843,7 @@
             ["просадочные", /просадочн/i],
             ["набухающие", /набухающ/i],
             ["засоленные", /засоленн/i],
-            ["органические", /заторфован|торф|ил[ауы]|органическ\w+\s+грунт/i],
+            ["органические", /заторфован|торф|(?:^|[^а-яё])ил(?:а|у|ы|ом|е|ов)?(?=$|[^а-яё])|органическ\w+\s+грунт/i],
             ["техногенные", /насыпн\w+\s+грунт|техногенн\w+\s+грунт/i]
         ];
         soilMatchers.forEach(([val, re]) => {
@@ -824,6 +861,25 @@
         }
 
         return item;
+    }
+
+    function joinBrokenLines(lines) {
+        const res = [];
+        for (const raw of lines) {
+            const line = raw.trim();
+            if (!line) continue;
+            if (res.length > 0) {
+                const prev = res[res.length - 1];
+                const prevEnded = /[.;!?]$/.test(prev);
+                const startsNew = /^(?:\d+(?:\.\d+)*[.)]\s|[-•–*]\s|(?:задач(?:а|и|ей)|цел(?:ь|и|ью))(?=$|[^а-яё]))/i.test(line);
+                if (!prevEnded && !startsNew) {
+                    res[res.length - 1] = prev + " " + line;
+                    continue;
+                }
+            }
+            res.push(line);
+        }
+        return res;
     }
 
     function normalizeForCompare(str) {
@@ -1009,10 +1065,22 @@
             typesToAdd.forEach(t => {
                 if (seenTypes.has(t)) return;
                 seenTypes.add(t);
+                const cleanPurposes = [];
+                const extraTasks = [];
+                it.purposes.forEach(p => {
+                    const pt = p.trim();
+                    if (/^задач(?:а|и|ей)(?=$|[^а-яё])/i.test(pt)) {
+                        const cl = pt.replace(/^задач(?:а|и|ей)(?=$|[^а-яё])(?:\s+(?:[а-яё\-]+\s+){0,4}изысканий)?\s*(?:является\s*[,:-]?|[:\-])?\s*/i, "").trim();
+                        if (cl) extraTasks.push(cl);
+                    } else if (pt) {
+                        cleanPurposes.push(pt);
+                    }
+                });
+                const mergedTasks = joinBrokenLines([...extraTasks, ...it.tasks]);
                 basicSurveys.push({
                     type: t,
-                    purposes: it.purposes.length ? it.purposes : [`Выполнение ${SURVEY_SHORT_LABEL[t] || "изысканий"}`],
-                    tasks: it.tasks.length ? it.tasks : ["Полевые и камеральные работы согласно требованиям СП"],
+                    purposes: cleanPurposes.length ? cleanPurposes : [`Выполнение ${SURVEY_SHORT_LABEL[t] || "изысканий"}`],
+                    tasks: mergedTasks.length ? mergedTasks : ["Полевые и камеральные работы согласно требованиям СП"],
                     additionalRequirements: it.surveyAdditional || ""
                 });
             });
@@ -1102,14 +1170,14 @@
                     date: contractDate || new Date().toISOString().split("T")[0]
                 }
             }],
-            purposes: [...new Set(items.flatMap(it => it.purposes))].slice(0, 6),
-            tasks: [...new Set(items.flatMap(it => it.tasks))].slice(0, 8),
+            purposes: [...new Set(basicSurveys.flatMap(s => s.purposes).filter(Boolean))],
+            tasks: [...new Set(basicSurveys.flatMap(s => s.tasks).filter(Boolean))],
             engineeringSurveyStage: stage && stage.includes("2") ? "6" : "4",
             engineeringSurveyTypes: {
                 basic: basicSurveys,
                 special: []
             },
-            technogenicImpacts: "Согласно данным ТЗ на инженерные изыскания",
+            technogenicImpacts: "уточняются при проведении инженерных изысканий",
             boundaries: {
                 imageType: bestImgObj ? bestImgObj.ext : "png",
                 imageData: bestImgObj ? bestImgObj.base64 : "",
@@ -1133,7 +1201,7 @@
             },
             dangerousProcesses: {
                 processes: allProcesses.length ? allProcesses : ["подтопление"],
-                additional: pickFirst(it => it.dangerousProcessesAdditional) || "",
+                additional: "уточняются при проведении инженерных изысканий",
                 permafrost: items.some(it => it.permafrost === "да") ? "да" : "нет",
                 specificSoils: allSoils,
                 specificSoilsAdditional: ""
@@ -1145,12 +1213,12 @@
                 suggestions: [...new Set(items.map(it => it.suggestions).filter(Boolean))].join("; ") || "Выводы предоставить в разделе Заключение технического отчета",
                 insideControlQuality: [...new Set(items.map(it => it.insideControlQuality).filter(Boolean))].join("; ") || "Осуществляется исполнителем инженерных изысканий",
                 compositionOrderTransfer: compositionOrderTransfer || "В соответствии с условиями договора и СП 47.13330.2016",
-                modelFormat: "PDF / DWG",
+                modelFormat: "не требуется",
                 usedNorms: allNorms
             },
             availableDocuments: [{
                 id: "doc_avail_1",
-                type: "01.99",
+                type: "03.99",
                 name: "Схема расположения границ участка изысканий (Ситуационный план)",
                 number: "Б/Н",
                 date: contractDate || new Date().toISOString().split("T")[0],
@@ -1240,12 +1308,6 @@
                     merged.requirements.compositionOrderTransfer = chosen;
                     break;
                 default:
-                    if (d.fieldKey && d.fieldKey.startsWith("ai_disc_") && merged.objectInfo) {
-                        const noteLine = `${d.fieldLabel}: ${chosen}`;
-                        if (merged.objectInfo.designFeatures && !merged.objectInfo.designFeatures.includes(noteLine)) {
-                            merged.objectInfo.designFeatures += `\nУточнено по разночтениям — ${noteLine}.`;
-                        }
-                    }
                     break;
             }
         });

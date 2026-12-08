@@ -962,6 +962,78 @@ textarea.form-control {
     font-size: 13px;
     color: #7f1d1d;
     word-break: break-word;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.errors-list li:hover {
+    background: #fee2e2;
+}
+
+.errors-list .error-msg-text {
+    flex: 1;
+}
+
+.btn-goto-error {
+    flex-shrink: 0;
+    background: #ffffff;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s ease;
+}
+
+.btn-goto-error:hover {
+    background: #dc2626;
+    color: #ffffff;
+    border-color: #dc2626;
+}
+
+@keyframes errorHighlightPulse {
+    0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); background-color: #fef2f2; }
+    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.25); background-color: #fee2e2; }
+    100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+
+.error-highlight-pulse {
+    animation: errorHighlightPulse 1.2s ease-in-out 2;
+    outline: 2px solid #dc2626 !important;
+    outline-offset: 2px;
+}
+
+.ai-progress-track {
+    width: 100%;
+    height: 12px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    position: relative;
+}
+
+.ai-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #2563eb, #3b82f6, #10b981);
+    background-size: 200% 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+    animation: aiProgressShimmer 1.6s linear infinite;
+}
+
+@keyframes aiProgressShimmer {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
 }
 
 /* Toast */

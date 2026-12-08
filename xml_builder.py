@@ -5,6 +5,7 @@ according to schema EngineeringSurveysTask-01-00.xsd.
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
 import base64
+import re
 import uuid
 
 # Default 1x1 transparent PNG fallback if no image is uploaded
@@ -105,6 +106,16 @@ def build_organization(parent, org_data, is_nopriz=False):
         
     return org
 
+def _strip_file_extension(name, fmt=""):
+    if not name:
+        return name
+    name = str(name).strip()
+    if fmt:
+        suffix = "." + str(fmt).strip().lstrip(".")
+        if name.lower().endswith(suffix.lower()):
+            return name[:-len(suffix)]
+    return re.sub(r"\.[a-zA-Z0-9]{1,5}$", "", name)
+
 def build_document_info(parent, doc_data, default_id="doc_1"):
     """
     Builds tDocumentInfo element
@@ -124,26 +135,75 @@ def build_document_info(parent, doc_data, default_id="doc_1"):
         ET.SubElement(d_el, "Changes").text = doc_data["changes"]
         
     # Choice: File, ReferenceToDocumentId, WebLink
-    weblink = doc_data.get("webLink")
+    weblink = (doc_data.get("webLink") or "").strip()
+    if weblink in ("-", "—") or re.match(r"^https?://example\.com", weblink, re.I):
+        weblink = ""
+    ref_id = (doc_data.get("referenceToDocumentId") or "").strip()
     file_info = doc_data.get("file")
     if file_info and isinstance(file_info, dict) and file_info.get("name"):
         f_el = ET.SubElement(d_el, "File")
-        ET.SubElement(f_el, "Name").text = file_info["name"]
-        ET.SubElement(f_el, "Format").text = file_info.get("format", "pdf")
+        fmt = file_info.get("format", "pdf")
+        fname = _strip_file_extension(file_info["name"], fmt)
+        ET.SubElement(f_el, "Name").text = fname
+        ET.SubElement(f_el, "Format").text = fmt
         if file_info.get("relativePath"):
             ET.SubElement(f_el, "RelativePath").text = file_info["relativePath"]
         ET.SubElement(f_el, "Checksum").text = file_info.get("checksum", "00000000")
-    else:
-        if weblink:
-            ET.SubElement(d_el, "WebLink").text = weblink
+    elif ref_id:
+        ET.SubElement(d_el, "ReferenceToDocumentId").text = ref_id
+    elif weblink:
+        ET.SubElement(d_el, "WebLink").text = weblink
         
     return d_el
+
+def _sync_nopriz_by_inn_ogrn(data):
+    nopriz_map = {}
+    def collect(org):
+        if not isinstance(org, dict):
+            return
+        np = (org.get("noprizNumber") or "").strip()
+        if np and np not in ("Не требуется", "-"):
+            if org.get("inn"):
+                nopriz_map[f"inn:{str(org['inn']).strip()}"] = np
+            if org.get("ogrn"):
+                nopriz_map[f"ogrn:{str(org['ogrn']).strip()}"] = np
+
+    def apply(org):
+        if not isinstance(org, dict):
+            return
+        np = (org.get("noprizNumber") or "").strip()
+        if not np or np in ("Не требуется", "-"):
+            found = None
+            if org.get("inn"):
+                found = nopriz_map.get(f"inn:{str(org['inn']).strip()}")
+            if not found and org.get("ogrn"):
+                found = nopriz_map.get(f"ogrn:{str(org['ogrn']).strip()}")
+            if found:
+                org["noprizNumber"] = found
+
+    req = data.get("requisites") or {}
+    content = data.get("content") or {}
+    for a in req.get("authors") or []:
+        collect(a.get("organization"))
+    for r in content.get("researchers") or []:
+        collect(r.get("organization"))
+    for s in content.get("basicSurveys") or []:
+        for a in s.get("engineeringSurveyAuthors") or []:
+            collect(a.get("organization"))
+    for a in req.get("authors") or []:
+        apply(a.get("organization"))
+    for r in content.get("researchers") or []:
+        apply(r.get("organization"))
+    for s in content.get("basicSurveys") or []:
+        for a in s.get("engineeringSurveyAuthors") or []:
+            apply(a.get("organization"))
 
 def generate_xml_element(data):
     """
     Converts full data dictionary into ElementTree Document root
     conforming strictly to EngineeringSurveysTask-01-00.xsd.
     """
+    _sync_nopriz_by_inn_ogrn(data)
     root = ET.Element("Document", {
         "TypeCode": "05.01",
         "VersionNumber": str(data.get("versionNumber", 1))
@@ -358,7 +418,11 @@ def generate_xml_element(data):
         ET.SubElement(found_el, "Depth").text = str(found_data.get("depth") or "2.5")
         
         load_el = ET.SubElement(found_el, "Load")
-        ET.SubElement(load_el, "SoilLoad").text = str(found_data.get("soilLoad") or "200")
+        is_pile = "свайн" in str(found_data.get("type", "")).lower() or (found_data.get("pileLoad") and not found_data.get("soilLoad"))
+        if is_pile and (found_data.get("pileLoad") or found_data.get("soilLoad")):
+            ET.SubElement(load_el, "PileLoad").text = str(found_data.get("pileLoad") or found_data.get("soilLoad") or "2942")
+        else:
+            ET.SubElement(load_el, "SoilLoad").text = str(found_data.get("soilLoad") or "200")
         
         # ArealObject
         ar_obj = ET.SubElement(obj_info_el, "ArealObject")
@@ -441,20 +505,85 @@ def generate_xml_element(data):
                 ET.SubElement(c_el, "Number").text = r["contract"].get("number", "1")
                 ET.SubElement(c_el, "Date").text = r["contract"].get("date", "2026-09-01")
                 f_el = ET.SubElement(c_el, "File")
-                ET.SubElement(f_el, "Name").text = r["contract"].get("fileName", "contract.pdf")
-                ET.SubElement(f_el, "Format").text = "pdf"
-                ET.SubElement(f_el, "Checksum").text = "00000000"
+                c_file = r["contract"].get("file") or {}
+                c_fmt = c_file.get("format", "pdf")
+                c_name = _strip_file_extension(c_file.get("name") or r["contract"].get("fileName", "Договор"), c_fmt)
+                ET.SubElement(f_el, "Name").text = c_name
+                ET.SubElement(f_el, "Format").text = c_fmt
+                ET.SubElement(f_el, "Checksum").text = c_file.get("checksum", "00000000")
+
+    def merge_broken_tasks(task_list):
+        res = []
+        for raw in (task_list or []):
+            line = str(raw or "").strip()
+            if not line:
+                continue
+            if res:
+                prev = res[-1]
+                prev_ended = bool(re.search(r"[.;!?]$", prev))
+                starts_new = bool(re.match(r"^(?:\d+(?:\.\d+)*[.)]\s|[-•–*]\s|задач(?:а|и|ей)\b|цел(?:ь|и|ью)\b)", line, re.I))
+                if not prev_ended and not starts_new:
+                    res[-1] = prev + " " + line
+                    continue
+            res.append(line)
+        return res
+
+    def split_purposes_and_tasks(raw_purposes, raw_tasks):
+        clean_purposes = []
+        moved_tasks = []
+        for p in (raw_purposes or []):
+            pt = str(p or "").strip()
+            if not pt:
+                continue
+            if re.match(r"^задач(?:а|и|ей)\b", pt, re.I):
+                cl = re.sub(r"^задач(?:а|и|ей)\b(?:\s+(?:[а-яё\-]+\s+){0,4}изысканий)?\s*(?:является\s*[,:-]?|[:\-])?\s*", "", pt, flags=re.I).strip()
+                if cl:
+                    moved_tasks.append(cl)
+            else:
+                clean_purposes.append(pt)
+        return clean_purposes, merge_broken_tasks(moved_tasks + list(raw_tasks or []))
+
+    types_data = content_data.get("engineeringSurveyTypes", {})
+    basic_types_raw = types_data.get("basic") or [
+        {"type": "1", "purposes": ["Создание топографического плана 1:500"], "tasks": ["Топографическая съемка площадки"]},
+        {"type": "2", "purposes": ["Изучение инженерно-геологических условий"], "tasks": ["Бурение инженерно-геологических скважин"]},
+        {"type": "4", "purposes": ["Оценка экологической обстановки"], "tasks": ["Радиационное обследование, отбор проб"]}
+    ]
+    basic_types_norm = []
+    for b in basic_types_raw:
+        bp, bt = split_purposes_and_tasks(b.get("purposes") or ["Выполнение инженерных изысканий"], b.get("tasks") or ["Полевые и лабораторные работы"])
+        b_copy = dict(b)
+        b_copy["purposes"] = bp or ["Выполнение инженерных изысканий"]
+        b_copy["tasks"] = bt or ["Полевые и лабораторные работы"]
+        basic_types_norm.append(b_copy)
+
+    root_p, root_t = split_purposes_and_tasks(
+        content_data.get("purposes") or ["Получение необходимых и достаточных данных для обоснования основных проектных решений"],
+        content_data.get("tasks") or ["Комплексное изучение природных и техногенных условий площадки строительства"]
+    )
+    all_root_tasks = []
+    seen_root_tasks = set()
+    def push_unique_root_task(t):
+        norm = re.sub(r"\s+", " ", str(t or "")).strip()
+        key = re.sub(r"[.;]+$", "", norm.lower())
+        if norm and key not in seen_root_tasks:
+            seen_root_tasks.add(key)
+            all_root_tasks.append(norm)
+
+    for rt in root_t:
+        push_unique_root_task(rt)
+    for b in basic_types_norm:
+        for bt in b["tasks"]:
+            push_unique_root_task(bt)
 
     # 2.7 Purposes
     purposes_el = ET.SubElement(content_el, "Purposes")
-    p_list = content_data.get("purposes") or ["Получение необходимых и достаточных данных для обоснования основных проектных решений"]
-    for p in p_list:
+    for p in (root_p or ["Получение необходимых и достаточных данных для обоснования основных проектных решений"]):
         ET.SubElement(purposes_el, "Purpose").text = p
 
     # 2.8 Tasks
     tasks_el = ET.SubElement(content_el, "Tasks")
-    t_list = content_data.get("tasks") or ["Комплексное изучение природных и техногенных условий площадки строительства"]
-    for t in t_list:
+    for t in (all_root_tasks or ["Комплексное изучение природных и техногенных условий площадки строительства"]):
         ET.SubElement(tasks_el, "Task").text = t
 
     # 2.9 EngineeringSurveyStage
@@ -463,22 +592,16 @@ def generate_xml_element(data):
 
     # 2.10 EngineeringSurveyTypes
     survey_types_el = ET.SubElement(content_el, "EngineeringSurveyTypes")
-    types_data = content_data.get("engineeringSurveyTypes", {})
-    basic_types = types_data.get("basic") or [
-        {"type": "1", "purposes": ["Создание топографического плана 1:500"], "tasks": ["Топографическая съемка площадки"]},
-        {"type": "2", "purposes": ["Изучение инженерно-геологических условий"], "tasks": ["Бурение инженерно-геологических скважин"]},
-        {"type": "4", "purposes": ["Оценка экологической обстановки"], "tasks": ["Радиационное обследование, отбор проб"]}
-    ]
-    for b in basic_types:
+    for b in basic_types_norm:
         b_el = ET.SubElement(survey_types_el, "BasicEngineeringSurvey")
         ET.SubElement(b_el, "BasicEngineeringSurveyType").text = str(b.get("type", "1"))
         
         b_purp = ET.SubElement(b_el, "Purposes")
-        for bp in (b.get("purposes") or ["Выполнение инженерных изысканий"]):
+        for bp in b["purposes"]:
             ET.SubElement(b_purp, "Purpose").text = bp
             
         b_task = ET.SubElement(b_el, "Tasks")
-        for bt in (b.get("tasks") or ["Полевые и лабораторные работы"]):
+        for bt in b["tasks"]:
             ET.SubElement(b_task, "Task").text = bt
             
         if b.get("additionalRequirements"):
@@ -643,16 +766,32 @@ def generate_xml_element(data):
         
     build_text_block(reqs_el, "CompositionOrderTransfer", reqs_data.get("compositionOrderTransfer", "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A)."))
     
-    if reqs_data.get("modelFormat"):
-        build_text_block(reqs_el, "ModelFormat", reqs_data["modelFormat"])
+    mf_val = (reqs_data.get("modelFormat") or "").strip()
+    if mf_val and mf_val.lower() not in ("отсутствуют", "отсутствует", "не требуется", "нет", "-", "—"):
+        build_text_block(reqs_el, "ModelFormat", mf_val)
         
     used_norms = reqs_data.get("usedNorms", [])
-    if used_norms:
+    seen_norms = {}
+    deduped_norms = []
+    for un in used_norms:
+        norm_str = un if isinstance(un, str) else (un.get("name", "") + ((" (" + un.get("details") + ")") if un.get("details") else ""))
+        for part in re.split(r"\s*[,;]\s*(?=(?:СП|СНиП|ГОСТ|ГКИНП|СанПиН|ПУЭ|ФЗ|Федеральный\s+закон|Постановление|РД|ВСН|ТСН|НПБ|МДС|Приказ|Инструкция)\b)", norm_str, flags=re.I):
+            clean = re.sub(r"\s+", " ", part).strip()
+            if not clean:
+                continue
+            code_m = re.match(r"^(СП|СНиП|ГОСТ(?:\s+Р)?|ГКИНП|СанПиН|ПУЭ)\s*[\d.\-]+(?:\s*(?:Изд\.\s*\d+|Часть\s+[IVX0-9]+))?", clean, re.I)
+            key = re.sub(r"\s+", " ", re.sub(r"[.\s]+$", "", code_m.group(0).lower())) if code_m else re.sub(r"[.\s]+$", "", clean.lower())
+            if key not in seen_norms:
+                seen_norms[key] = len(deduped_norms)
+                deduped_norms.append(clean)
+            else:
+                idx = seen_norms[key]
+                if len(clean) > len(deduped_norms[idx]):
+                    deduped_norms[idx] = clean
+    if deduped_norms:
         norms_el = ET.SubElement(reqs_el, "UsedNorms")
-        for un in used_norms:
-            norm_str = un if isinstance(un, str) else (un.get("name", "") + ((" (" + un.get("details") + ")") if un.get("details") else ""))
-            if norm_str.strip():
-                ET.SubElement(norms_el, "UsedNorm").text = norm_str.strip()
+        for txt in deduped_norms:
+            ET.SubElement(norms_el, "UsedNorm").text = txt
 
     # 2.16 AvailableDocuments
     avail_docs_el = ET.SubElement(content_el, "AvailableDocuments")
@@ -668,7 +807,10 @@ def generate_xml_element(data):
             "webLink": "https://example.com/gpzu"
         }]
     for idx, d in enumerate(avail_list):
-        build_document_info(avail_docs_el, d, default_id=f"doc_avail_{idx+1}")
+        d_copy = dict(d)
+        if d_copy.get("type") == "01.99" and re.search(r"ситуацион|схема\s+расположения\s+границ", d_copy.get("name", ""), re.I):
+            d_copy["type"] = "03.99"
+        build_document_info(avail_docs_el, d_copy, default_id=f"doc_avail_{idx+1}")
 
     return root
 

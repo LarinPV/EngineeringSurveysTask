@@ -66,14 +66,28 @@ function buildXmlOrganization(org, isNopriz = false, indent = "                "
     return xml;
 }
 
+function stripFileExtension(name, fmt) {
+    if (!name) return name;
+    const trimmed = String(name).trim();
+    if (fmt) {
+        const suffix = "." + String(fmt).trim().replace(/^\./, "");
+        if (trimmed.toLowerCase().endsWith(suffix.toLowerCase())) {
+            return trimmed.slice(0, -suffix.length);
+        }
+    }
+    return trimmed.replace(/\.[a-zA-Z0-9]{1,5}$/, "");
+}
+
 function buildXmlDocumentInfo(doc, defaultId = "doc_1", indent = "            ") {
+
     const docId = doc.id || defaultId;
     const docType = doc.type || "01.01";
     const name = doc.name || "Документ-основание";
     const number = doc.number || "Б/Н";
     const date = doc.date || "2026-01-01";
     const authorNote = doc.authorNote || "Заказчик";
-    const webLink = (doc.webLink && !/^https?:\/\/example\.com/i.test(doc.webLink)) ? doc.webLink : "";
+    const rawWebLink = (doc.webLink || "").trim();
+    const webLink = (rawWebLink && rawWebLink !== "-" && rawWebLink !== "—" && !/^https?:\/\/example\.com/i.test(rawWebLink)) ? rawWebLink : "";
 
     let xml = `${indent}<DocumentInfo Id="${escapeXml(docId)}" Type="${escapeXml(docType)}">\n` +
               `${indent}    <Name>${escapeXml(name)}</Name>\n` +
@@ -86,9 +100,11 @@ function buildXmlDocumentInfo(doc, defaultId = "doc_1", indent = "            ")
     }
 
     if (doc.file && doc.file.name) {
+        const fmt = doc.file.format || "pdf";
+        const fname = stripFileExtension(doc.file.name, fmt);
         xml += `${indent}    <File>\n` +
-               `${indent}        <Name>${escapeXml(doc.file.name)}</Name>\n` +
-               `${indent}        <Format>${escapeXml(doc.file.format || "pdf")}</Format>\n` +
+               `${indent}        <Name>${escapeXml(fname)}</Name>\n` +
+               `${indent}        <Format>${escapeXml(fmt)}</Format>\n` +
                (doc.file.relativePath ? `${indent}        <RelativePath>${escapeXml(doc.file.relativePath)}</RelativePath>\n` : "") +
                `${indent}        <Checksum>${escapeXml(doc.file.checksum || "00000000")}</Checksum>\n` +
                `${indent}    </File>\n`;
@@ -105,7 +121,37 @@ function buildXmlDocumentInfo(doc, defaultId = "doc_1", indent = "            ")
 /**
  * Builds the complete canonical XML string from the data dictionary.
  */
+function syncNoprizByInnOgrn(data) {
+    const noprizMap = {};
+    const collect = (org) => {
+        if (!org || typeof org !== "object") return;
+        const np = (org.noprizNumber || "").trim();
+        if (np && np !== "Не требуется" && np !== "-") {
+            if (org.inn) noprizMap[`inn:${org.inn.trim()}`] = np;
+            if (org.ogrn) noprizMap[`ogrn:${org.ogrn.trim()}`] = np;
+        }
+    };
+    const apply = (org) => {
+        if (!org || typeof org !== "object") return;
+        const np = (org.noprizNumber || "").trim();
+        if (!np || np === "Не требуется" || np === "-") {
+            const found = (org.inn && noprizMap[`inn:${org.inn.trim()}`]) ||
+                          (org.ogrn && noprizMap[`ogrn:${org.ogrn.trim()}`]);
+            if (found) org.noprizNumber = found;
+        }
+    };
+    const req = data.requisites || {};
+    const content = data.content || {};
+    (req.authors || []).forEach(a => collect(a.organization));
+    (content.researchers || []).forEach(r => collect(r.organization));
+    (content.basicSurveys || []).forEach(s => (s.engineeringSurveyAuthors || []).forEach(a => collect(a.organization)));
+    (req.authors || []).forEach(a => apply(a.organization));
+    (content.researchers || []).forEach(r => apply(r.organization));
+    (content.basicSurveys || []).forEach(s => (s.engineeringSurveyAuthors || []).forEach(a => apply(a.organization)));
+}
+
 function buildCanonicalXml(data) {
+    syncNoprizByInnOgrn(data);
     const req = data.requisites || {};
     const obj = data.objectInfo || {};
     const isLinear = obj.type === "linear";
@@ -313,7 +359,12 @@ function buildCanonicalXml(data) {
         xml += `                        <Size>${parseFloat(found.size || 2.5).toFixed(1)}</Size>\n`;
         xml += `                        <Depth>${parseFloat(found.depth || 2.5).toFixed(1)}</Depth>\n`;
         xml += `                        <Load>\n`;
-        xml += `                            <SoilLoad>${parseFloat(found.soilLoad || 200).toFixed(0)}</SoilLoad>\n`;
+        const isPile = (found.type || '').toLowerCase().includes('свайн') || (found.pileLoad && !found.soilLoad);
+        if (isPile && (found.pileLoad || found.soilLoad)) {
+            xml += `                            <PileLoad>${parseFloat(found.pileLoad || found.soilLoad || 2942).toFixed(0)}</PileLoad>\n`;
+        } else {
+            xml += `                            <SoilLoad>${parseFloat(found.soilLoad || 200).toFixed(0)}</SoilLoad>\n`;
+        }
         xml += `                        </Load>\n`;
         xml += `                    </Foundation>\n`;
         xml += `                </ArealOKS>\n`;
@@ -403,12 +454,14 @@ function buildCanonicalXml(data) {
             xml += buildXmlOrganization(r.organization, true, "                ") + "\n";
             if (r.contract && r.contract.number) {
                 const cFile = r.contract.file || {};
+                const cFmt = cFile.format || 'pdf';
+                const cName = stripFileExtension(cFile.name || 'Договор', cFmt);
                 xml += `                <Contract>\n`;
                 xml += `                    <Number>${escapeXml(r.contract.number)}</Number>\n`;
                 xml += `                    <Date>${escapeXml(r.contract.date || '2026-09-01')}</Date>\n`;
                 xml += `                    <File>\n`;
-                xml += `                        <Name>${escapeXml(cFile.name || 'Договор.pdf')}</Name>\n`;
-                xml += `                        <Format>${escapeXml(cFile.format || 'pdf')}</Format>\n`;
+                xml += `                        <Name>${escapeXml(cName)}</Name>\n`;
+                xml += `                        <Format>${escapeXml(cFmt)}</Format>\n`;
                 xml += `                        <Checksum>${escapeXml(cFile.checksum || '00000000')}</Checksum>\n`;
                 xml += `                    </File>\n`;
                 xml += `                </Contract>\n`;
@@ -418,9 +471,76 @@ function buildCanonicalXml(data) {
         xml += `        </Researchers>\n`;
     }
 
+    const mergeBrokenTasks = (list) => {
+        const res = [];
+        (list || []).forEach(raw => {
+            const line = String(raw || "").trim();
+            if (!line) return;
+            if (res.length > 0) {
+                const prev = res[res.length - 1];
+                const prevEnded = /[.;!?]$/.test(prev);
+                const startsNew = /^(?:\d+(?:\.\d+)*[.)]\s|[-•–*]\s|(?:задач(?:а|и|ей)|цел(?:ь|и|ью))(?=$|[^а-яё]))/i.test(line);
+                if (!prevEnded && !startsNew) {
+                    res[res.length - 1] = prev + " " + line;
+                    return;
+                }
+            }
+            res.push(line);
+        });
+        return res;
+    };
+
+    const splitPurposesAndTasks = (rawPurposes, rawTasks) => {
+        const cleanPurposes = [];
+        const movedTasks = [];
+        (rawPurposes || []).forEach(p => {
+            const pt = String(p || "").trim();
+            if (!pt) return;
+            if (/^задач(?:а|и|ей)(?=$|[^а-яё])/i.test(pt)) {
+                const cl = pt.replace(/^задач(?:а|и|ей)(?=$|[^а-яё])(?:\s+(?:[а-яё\-]+\s+){0,4}изысканий)?\s*(?:является\s*[,:-]?|[:\-])?\s*/i, "").trim();
+                if (cl) movedTasks.push(cl);
+            } else {
+                cleanPurposes.push(pt);
+            }
+        });
+        return {
+            purposes: cleanPurposes,
+            tasks: mergeBrokenTasks([...movedTasks, ...(rawTasks || [])])
+        };
+    };
+
+    const basicSurveysRaw = data.engineeringSurveyTypes?.basic || [
+        { type: "1", purposes: ["Создание топографического плана 1:500"], tasks: ["Топографическая съемка площадки"] }
+    ];
+    const basicSurveysNorm = basicSurveysRaw.map(b => {
+        const splitB = splitPurposesAndTasks(b.purposes || ["Выполнение изысканий"], b.tasks || ["Полевые и камеральные работы"]);
+        return {
+            ...b,
+            purposes: splitB.purposes.length ? splitB.purposes : ["Выполнение изысканий"],
+            tasks: splitB.tasks.length ? splitB.tasks : ["Полевые и камеральные работы"]
+        };
+    });
+
+    const rootSplit = splitPurposesAndTasks(
+        (data.purposes && data.purposes.length) ? data.purposes : ["Получение необходимых и достаточных данных для обоснования основных проектных решений"],
+        (data.tasks && data.tasks.length) ? data.tasks : ["Комплексное изучение природных условий площадки строительства"]
+    );
+    const allRootTasks = [];
+    const rootTaskSeen = new Set();
+    const pushUniqueRootTask = (t) => {
+        const norm = String(t || "").replace(/\s+/g, " ").trim();
+        const key = norm.toLowerCase().replace(/[.;]+$/, "");
+        if (norm && !rootTaskSeen.has(key)) {
+            rootTaskSeen.add(key);
+            allRootTasks.push(norm);
+        }
+    };
+    rootSplit.tasks.forEach(pushUniqueRootTask);
+    basicSurveysNorm.forEach(b => b.tasks.forEach(pushUniqueRootTask));
+
     // 2.7 Purposes
     xml += `        <Purposes>\n`;
-    const purposes = (data.purposes && data.purposes.length) ? data.purposes : ["Получение необходимых и достаточных данных для обоснования основных проектных решений"];
+    const purposes = rootSplit.purposes.length ? rootSplit.purposes : ["Получение необходимых и достаточных данных для обоснования основных проектных решений"];
     purposes.forEach(p => {
         xml += `            <Purpose>${escapeXml(p)}</Purpose>\n`;
     });
@@ -428,7 +548,7 @@ function buildCanonicalXml(data) {
 
     // 2.8 Tasks
     xml += `        <Tasks>\n`;
-    const tasks = (data.tasks && data.tasks.length) ? data.tasks : ["Комплексное изучение природных условий площадки строительства"];
+    const tasks = allRootTasks.length ? allRootTasks : ["Комплексное изучение природных условий площадки строительства"];
     tasks.forEach(t => {
         xml += `            <Task>${escapeXml(t)}</Task>\n`;
     });
@@ -439,19 +559,16 @@ function buildCanonicalXml(data) {
 
     // 2.10 EngineeringSurveyTypes
     xml += `        <EngineeringSurveyTypes>\n`;
-    const basicSurveys = data.engineeringSurveyTypes?.basic || [
-        { type: "1", purposes: ["Создание топографического плана 1:500"], tasks: ["Топографическая съемка площадки"] }
-    ];
-    basicSurveys.forEach(b => {
+    basicSurveysNorm.forEach(b => {
         xml += `            <BasicEngineeringSurvey>\n`;
         xml += `                <BasicEngineeringSurveyType>${escapeXml(b.type || '1')}</BasicEngineeringSurveyType>\n`;
         xml += `                <Purposes>\n`;
-        (b.purposes || ["Выполнение изысканий"]).forEach(bp => {
+        b.purposes.forEach(bp => {
             xml += `                    <Purpose>${escapeXml(bp)}</Purpose>\n`;
         });
         xml += `                </Purposes>\n`;
         xml += `                <Tasks>\n`;
-        (b.tasks || ["Полевые и камеральные работы"]).forEach(bt => {
+        b.tasks.forEach(bt => {
             xml += `                    <Task>${escapeXml(bt)}</Task>\n`;
         });
         xml += `                </Tasks>\n`;
@@ -618,18 +735,36 @@ function buildCanonicalXml(data) {
 
     xml += buildXmlTextBlock("CompositionOrderTransfer", reqs.compositionOrderTransfer || "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).", "            ") + "\n";
 
-    if (reqs.modelFormat) {
-        xml += buildXmlTextBlock("ModelFormat", reqs.modelFormat, "            ") + "\n";
+    const mfVal = (reqs.modelFormat || "").trim();
+    if (mfVal && !/^(отсутствуют|отсутствует|не требуется|нет|-|—)$/i.test(mfVal)) {
+        xml += buildXmlTextBlock("ModelFormat", mfVal, "            ") + "\n";
     }
 
-    const usedNorms = reqs.usedNorms || [];
-    if (usedNorms.length) {
-        xml += `            <UsedNorms>\n`;
-        usedNorms.forEach(un => {
-            const txt = typeof un === "string" ? un : (un.name + (un.details ? ` (${un.details})` : ""));
-            if (txt.trim()) {
-                xml += `                <UsedNorm>${escapeXml(txt.trim())}</UsedNorm>\n`;
+    const rawNorms = reqs.usedNorms || [];
+    const seenNorms = new Map();
+    const dedupedNorms = [];
+    rawNorms.forEach(un => {
+        const rawTxt = typeof un === "string" ? un : (un.name + (un.details ? ` (${un.details})` : ""));
+        rawTxt.split(/\s*[,;]\s*(?=(?:СП|СНиП|ГОСТ|ГКИНП|СанПиН|ПУЭ|ФЗ|Федеральный\s+закон|Постановление|РД|ВСН|ТСН|НПБ|МДС|Приказ|Инструкция)(?=$|[^а-яёa-z0-9]))/i).forEach(part => {
+            const clean = part.replace(/\s+/g, " ").trim();
+            if (!clean) return;
+            const codeM = clean.match(/^(СП|СНиП|ГОСТ(?:\s+Р)?|ГКИНП|СанПиН|ПУЭ)\s*[\d.\-]+(?:\s*(?:Изд\.\s*\d+|Часть\s+[IVX0-9]+))?/i);
+            const key = codeM ? codeM[0].toLowerCase().replace(/[.\s]+$/, "").replace(/\s+/g, " ") : clean.toLowerCase().replace(/[.\s]+$/, "");
+            if (!seenNorms.has(key)) {
+                seenNorms.set(key, dedupedNorms.length);
+                dedupedNorms.push(clean);
+            } else {
+                const idx = seenNorms.get(key);
+                if (clean.length > dedupedNorms[idx].length) {
+                    dedupedNorms[idx] = clean;
+                }
             }
+        });
+    });
+    if (dedupedNorms.length) {
+        xml += `            <UsedNorms>\n`;
+        dedupedNorms.forEach(txt => {
+            xml += `                <UsedNorm>${escapeXml(txt)}</UsedNorm>\n`;
         });
         xml += `            </UsedNorms>\n`;
     }
@@ -642,7 +777,11 @@ function buildCanonicalXml(data) {
         xml += buildXmlDocumentInfo({ name: "Градостроительный план земельного участка", number: "РФ-77-0-00-0-00-2026-00001", date: "2026-08-15", authorNote: "Уполномоченный орган" }, "doc_avail_1", "            ") + "\n";
     } else {
         availDocs.forEach((d, i) => {
-            xml += buildXmlDocumentInfo(d, `doc_avail_${i + 1}`, "            ") + "\n";
+            const docCopy = { ...d };
+            if (docCopy.type === "01.99" && /ситуацион|схема\s+расположения\s+границ/i.test(docCopy.name || "")) {
+                docCopy.type = "03.99";
+            }
+            xml += buildXmlDocumentInfo(docCopy, `doc_avail_${i + 1}`, "            ") + "\n";
         });
     }
     xml += `        </AvailableDocuments>\n`;

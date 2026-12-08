@@ -345,12 +345,15 @@
 
                         const found = arealOks.querySelector(":scope > Foundation");
                         if (found) {
+                            const pileVal = getText(found, "Load > PileLoad", "");
+                            const soilVal = getText(found, "Load > SoilLoad", "");
                             data.objectInfo.foundation = {
                                 type: getText(found, "Type", "Столбчатый"),
                                 material: getText(found, "SingleMaterial", getText(found, "Material", "Железобетон")),
                                 size: getText(found, "Size", "2.5"),
                                 depth: getText(found, "Depth", "2.5"),
-                                soilLoad: getText(found, "Load > SoilLoad", "200")
+                                soilLoad: soilVal || pileVal || "200",
+                                pileLoad: pileVal || ""
                             };
                         }
 

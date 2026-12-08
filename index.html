@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Составление ТЗ на инженерные изыскания (XML Минстрой РФ)</title>
-    <link rel="stylesheet" href="./static/css/styles.css?v=1.2">
+    <link rel="stylesheet" href="./static/css/styles.css?v=1.17">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -37,8 +37,8 @@
             </div>
 
             <!-- Import button & hidden input (XML or 1-4 Word .docx) -->
-            <input type="file" id="fileImportInput" accept=".xml,.docx" multiple style="display: none;">
-            <button type="button" class="btn btn-secondary" id="btnImport" title="Импортировать XML-файл или 1–4 файла Word (.docx) для автосборки ТЗ">
+            <input type="file" id="fileImportInput" accept=".xml,.docx,.doc,.pdf,.txt,.md,.rtf,.csv,.html,.htm,.xlsx,.odt,.png,.jpg,.jpeg,.webp" multiple style="display: none;">
+            <button type="button" class="btn btn-secondary" id="btnImport" title="Импортировать XML, Word (.docx) или при включённом ИИ: .doc, .pdf, .xlsx, .rtf, .txt, .odt, .html, сканы">
                 <i class="fa-solid fa-file-import"></i> Импорт
             </button>
             <button type="button" class="btn btn-outline" id="btnAiSettings" title="Настройки ИИ (API-ключ и проверка доступных моделей)">
@@ -471,6 +471,11 @@
                             <div class="form-group">
                                 <label for="foundSoilLoad">Предполагаемая нагрузка на грунты, кН/м² <span class="req">*</span></label>
                                 <input type="number" step="1" id="foundSoilLoad" class="form-control" value="250" required>
+                                <div id="pileLoadConverter" style="display:none; margin-top:6px; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <span class="text-muted" style="font-size:12px;">Из тонн (тн):</span>
+                                    <input type="number" step="0.1" id="foundPileTons" class="form-control" style="width:95px; padding:3px 8px; height:auto; font-size:12px;" placeholder="напр. 300" title="Введите нагрузку в тоннах-силах (тн) для автоматического пересчёта в кН">
+                                    <span class="text-muted" style="font-size:12px;">тн → кН (× 9.80665)</span>
+                                </div>
                             </div>
                         </div>
 
@@ -1101,7 +1106,7 @@
                         </div>
                         <div class="form-group col-span-2">
                             <label for="reqModelFormat">Требования к информационной модели (BIM/ИМ)</label>
-                            <input type="text" id="reqModelFormat" class="form-control" value="отсутствуют" placeholder="отсутствуют">
+                            <input type="text" id="reqModelFormat" class="form-control" value="не требуется" placeholder="не требуется">
                         </div>
                     </div>
                 </div>
@@ -1242,8 +1247,8 @@
                 </div>
                 <div class="modal-footer flex-between">
                     <button type="button" class="btn btn-secondary" id="btnDismissErrors">Закрыть и исправить</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="btnForceDownloadXml" style="display:none;" title="Скачать XML, несмотря на предупреждения валидатора">
-                        <i class="fa-solid fa-file-arrow-down"></i> Всё равно скачать XML
+                    <button type="button" class="btn btn-outline btn-sm" id="btnForceDownloadXml" style="display:none;" title="Экспортировать XML, несмотря на ошибки">
+                        <i class="fa-solid fa-file-arrow-down"></i> Экспортировать с ошибками
                     </button>
                 </div>
             </div>
@@ -1319,16 +1324,17 @@
     </div>
 
     <!-- AI Settings Modal -->
-    <div id="aiSettingsModal" class="modal" style="display: none;">
-        <div class="modal-content" style="max-width: 560px;">
+    <div id="aiSettingsModal" class="modal" style="display: none; align-items: center; justify-content: center;">
+        <div class="modal-dialog" style="max-width: 540px;">
+            <div class="modal-content" style="height: auto;">
             <div class="modal-header">
-                <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Настройки ИИ для импорта .docx</h3>
+                <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Настройки ИИ для импорта ТЗ</h3>
                 <button type="button" class="modal-close" id="btnCloseAiSettings">&times;</button>
             </div>
             <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
                 <label style="display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer;">
                     <input type="checkbox" id="aiEnabledCheckbox">
-                    <span>Использовать ИИ при импорте .docx (если выключено — работает локальный парсер)</span>
+                    <span>Использовать ИИ при импорте (.docx, .doc, .pdf, .xlsx, .rtf, .txt, .odt, сканы)</span>
                 </label>
 
                 <div class="form-group">
@@ -1361,27 +1367,60 @@
 
                 <div class="form-group">
                     <label for="aiModelSelect">Модель</label>
-                    <select id="aiModelSelect" class="form-control">
-                        <option value="">-- Сначала нажмите «Проверить модели» --</option>
-                    </select>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <select id="aiModelSelect" class="form-control" style="flex: 1; min-width: 180px;">
+                            <option value="">-- Сначала нажмите «Проверить модели» --</option>
+                        </select>
+                        <input type="text" id="aiManualModelInput" class="form-control" style="flex: 1; min-width: 160px;" placeholder="или введите вручную">
+                    </div>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" id="btnCancelAiSettings">Отмена</button>
-                <button type="button" class="btn btn-primary" id="btnSaveAiSettings">
-                    <i class="fa-solid fa-check"></i> Сохранить
-                </button>
+            <div class="modal-footer" style="justify-content: space-between;">
+                <div>
+                    <input type="file" id="aiTxtFileInput" accept=".txt" style="display: none;">
+                    <button type="button" class="btn btn-outline" id="btnLoadAiTxt" title="Загрузить сервер, API-ключ и модель из key.txt">
+                        <i class="fa-solid fa-file-lines"></i> Загрузить key.txt
+                    </button>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn btn-secondary" id="btnCancelAiSettings">Отмена</button>
+                    <button type="button" class="btn btn-primary" id="btnSaveAiSettings">
+                        <i class="fa-solid fa-check"></i> Сохранить
+                    </button>
+                </div>
+            </div>
+        </div>
+        </div>
+    </div>
+
+    <!-- AI Progress Modal -->
+    <div id="aiProgressModal" class="modal" style="display: none; align-items: center; justify-content: center;">
+        <div class="modal-dialog" style="max-width: 460px;">
+            <div class="modal-content" style="height: auto;">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-wand-magic-sparkles fa-spin" style="color: #2563eb;"></i> Работает ИИ...</h3>
+                </div>
+                <div class="modal-body" style="display: flex; flex-direction: column; gap: 10px; padding: 16px 20px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px;">
+                        <span id="aiProgressStep" style="font-weight: 500; color: var(--text-main);">Подготовка файлов...</span>
+                        <span id="aiProgressTimer" style="color: var(--text-muted); font-variant-numeric: tabular-nums;">00:00</span>
+                    </div>
+                    <div class="ai-progress-track">
+                        <div id="aiProgressFill" class="ai-progress-fill"></div>
+                    </div>
+                    <div id="aiProgressPercent" style="text-align: right; font-size: 12px; color: var(--text-muted);">0%</div>
+                </div>
             </div>
         </div>
     </div>
 
-    <script src="./static/js/dictionaries.js?v=1.2"></script>
-    <script src="./static/js/presets.js?v=1.2"></script>
-    <script src="./static/js/xml_builder.js?v=1.2"></script>
-    <script src="./static/js/xml_parser.js?v=1.2"></script>
-    <script src="./static/js/preview_renderer.js?v=1.2"></script>
-    <script src="./static/js/docx_importer.js?v=1.2"></script>
-    <script src="./static/js/ai_importer.js?v=1.0"></script>
-    <script src="./static/js/app.js?v=1.2"></script>
+    <script src="./static/js/dictionaries.js?v=1.8"></script>
+    <script src="./static/js/presets.js?v=1.9"></script>
+    <script src="./static/js/xml_builder.js?v=1.8"></script>
+    <script src="./static/js/xml_parser.js?v=1.8"></script>
+    <script src="./static/js/preview_renderer.js?v=1.8"></script>
+    <script src="./static/js/docx_importer.js?v=1.20"></script>
+    <script src="./static/js/ai_importer.js?v=1.21"></script>
+    <script src="./static/js/app.js?v=1.27"></script>
 </body>
 </html>

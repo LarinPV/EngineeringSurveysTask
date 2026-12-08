@@ -43,6 +43,8 @@ else:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(BASE_DIR, "исходники", "EngineeringSurveysTask-01-00.xsd")
 if not os.path.exists(SCHEMA_PATH):
+    SCHEMA_PATH = os.path.join(BASE_DIR, "EngineeringSurveysTask-01-00", "EngineeringSurveysTask-01-00.xsd")
+if not os.path.exists(SCHEMA_PATH):
     SCHEMA_PATH = os.path.join(BASE_DIR, "EngineeringSurveysTask-01-00.xsd")
 
 XSL_PATH = os.path.join(BASE_DIR, "static", "EngineeringSurveysTask-01-00.xsl")
@@ -91,6 +93,33 @@ def load_preset(name):
     data = get_preset(name)
     return jsonify(data)
 
+def _format_xsd_error_ru(err):
+    path = getattr(err, "path", None) or ""
+    msg = getattr(err, "message", None) or str(err)
+    reason = getattr(err, "reason", None) or ""
+    low = (msg + " " + str(reason)).lower()
+
+    if "/SurveysInitiationDocuments/DocumentInfo" in path and ("xsd11group" in low or "sequence" in low or "choice" in low or "missing" in low):
+        return "Раздел 3 (Основания и сроки): Для документа-основания не прикреплён файл и не указана ссылка (обязательно по XSD)"
+    if "/AvailableDocuments/DocumentInfo" in path and ("xsd11group" in low or "sequence" in low or "choice" in low or "missing" in low):
+        return "Раздел 10 (Прилагаемые документы): Для прилагаемого документа не прикреплён файл и не указана ссылка (обязательно по XSD)"
+    if "/Boundaries" in path and ("point" in low or "areas" in low or "linearroutes" in low):
+        return "Раздел 7 (Границы и координаты): Некорректно заполнены координаты контура или трассы (минимум 3 точки для площадного, 2 для линейного)"
+    if "/Checksum" in path or "tfilechecksum" in low:
+        return "Некорректная контрольная сумма файла CRC32 (требуется 8 hex-символов)"
+    if "inn" in path.lower() or "tinn" in low:
+        return f"Некорректный формат ИНН ({path})"
+    if "ogrn" in path.lower() or "togrn" in low:
+        return f"Некорректный формат ОГРН ({path})"
+    if "nopriz" in path.lower():
+        return "Раздел 4 (Исполнитель): Некорректный формат реестрового номера НОПРИЗ (ожидается И-000-000000000000-0000 или «Не требуется»)"
+    if "functionsclass" in path.lower():
+        return "Раздел 2 (Сведения об объекте): Некорректный код назначения объекта по классификатору (формат XX.XX.XXX.XXX)"
+
+    path_info = f"[{path}] " if path else ""
+    return f"{path_info}{msg}"
+
+
 @app.route("/api/validate", methods=["POST"])
 def validate_data():
     """
@@ -115,13 +144,18 @@ def validate_data():
     if schema is not None:
         try:
             for err in schema.iter_errors(xml_str):
-                # Clean error messages to be user-readable
-                path_info = f"[{err.path}] " if getattr(err, 'path', None) else ""
-                errors.append(f"{path_info}{err.message}")
+                formatted = _format_xsd_error_ru(err)
+                if formatted not in errors:
+                    errors.append(formatted)
         except Exception as ex:
             errors.append(f"Исключение при валидации: {ex}")
     else:
-        errors.append("XML-схема не загружена на сервере.")
+        return jsonify({
+            "valid": False,
+            "schemaUnavailable": True,
+            "errors": ["XML-схема не загружена на сервере."],
+            "errorsCount": 1
+        })
 
     return jsonify({
         "valid": len(errors) == 0,
@@ -236,7 +270,7 @@ def preview_html():
     except Exception as ex:
         return f"<div style='color:red; font-family:sans-serif; padding:20px;'><h3>Ошибка формирования печатной формы (XSLT):</h3><p>{ex}</p></div>", 400
 
-def _http_egrul_request(url, data_dict=None, timeout=12):
+def _http_egrul_request(url, data_dict=None, timeout=12, cookie_file=None):
     """Perform HTTP request to egrul.nalog.ru using curl.exe (avoids Python urllib chunked hang on Windows) with urllib fallback."""
     import json
     import shutil
@@ -247,12 +281,14 @@ def _http_egrul_request(url, data_dict=None, timeout=12):
     curl_bin = shutil.which("curl.exe") or shutil.which("curl")
     if curl_bin:
         cmd = [
-            curl_bin, "-4", "--http1.1", "-sS", "-m", str(timeout),
+            curl_bin, "-4", "--http1.1", "-L", "-sS", "-m", str(timeout),
             "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "-H", "Accept: application/json, text/javascript, */*; q=0.01",
             "-H", "Origin: https://egrul.nalog.ru",
             "-H", "Referer: https://egrul.nalog.ru/index.html",
         ]
+        if cookie_file:
+            cmd.extend(["-c", cookie_file, "-b", cookie_file])
         if data_dict is not None:
             encoded = urllib.parse.urlencode(data_dict)
             cmd.extend(["-X", "POST", "-H", "Content-Type: application/x-www-form-urlencoded; charset=UTF-8", "--data-raw", encoded])
@@ -278,54 +314,227 @@ def _http_egrul_request(url, data_dict=None, timeout=12):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _fetch_address_from_egrul_pdf(row_token):
-    """Fetch full legal address from EGRUL PDF extract when search result lacks street address."""
+def _fetch_address_from_egrul_pdf(row_token, cookie_file=None):
+    """Fetch full legal address from EGRUL PDF extract when search result lacks street address. Returns (address, debug_msg)."""
     if not row_token:
-        return ""
-    try:
-        from pypdf import PdfReader
-    except ImportError:
-        return ""
+        return "", "no_token"
 
     import shutil
     import subprocess
     import time
 
     try:
-        _http_egrul_request(f"https://egrul.nalog.ru/vyp-request/{row_token}", timeout=8)
-        for _ in range(12):
-            st = _http_egrul_request(f"https://egrul.nalog.ru/vyp-status/{row_token}", timeout=8)
-            if st.get("status") == "ready":
+        vyp_req = _http_egrul_request(f"https://egrul.nalog.ru/vyp-request/{row_token}", timeout=8, cookie_file=cookie_file)
+        vyp_token = (vyp_req.get("t") if isinstance(vyp_req, dict) else None) or row_token
+        last_status = ""
+        for _ in range(25):
+            st = _http_egrul_request(f"https://egrul.nalog.ru/vyp-status/{vyp_token}", timeout=8, cookie_file=cookie_file)
+            last_status = str(st.get("status") or "")
+            if last_status == "ready":
                 break
-            time.sleep(0.35)
+            time.sleep(0.4)
 
         curl_bin = shutil.which("curl.exe") or shutil.which("curl")
         if curl_bin:
-            proc = subprocess.run(
-                [curl_bin, "-4", "--http1.1", "-sS", "-m", "12", f"https://egrul.nalog.ru/vyp-download/{row_token}"],
-                capture_output=True, timeout=15
-            )
+            cmd = [
+                curl_bin, "-4", "--http1.1", "-L", "-sS", "-m", "15",
+                "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "-H", "Referer: https://egrul.nalog.ru/index.html",
+            ]
+            if cookie_file:
+                cmd.extend(["-b", cookie_file, "-c", cookie_file])
+            cmd.append(f"https://egrul.nalog.ru/vyp-download/{vyp_token}")
+            proc = subprocess.run(cmd, capture_output=True, timeout=18)
             pdf_bytes = proc.stdout
         else:
             import urllib.request
-            with urllib.request.urlopen(f"https://egrul.nalog.ru/vyp-download/{row_token}", timeout=12) as r:
+            req = urllib.request.Request(
+                f"https://egrul.nalog.ru/vyp-download/{vyp_token}",
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
                 pdf_bytes = r.read()
 
         if not pdf_bytes or not pdf_bytes.startswith(b"%PDF"):
-            return ""
+            head = (pdf_bytes[:80] if pdf_bytes else b"").decode("utf-8", errors="ignore")
+            return "", f"not_pdf(status={last_status},head={head})"
 
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        text = "\n".join((p.extract_text() or "") for p in reader.pages[:2])
-        m = re.search(
-            r"(?:Адрес юридического лица|Место нахождения юридического лица|Адрес места жительства)\s+([\s\S]{10,400}?)(?=\n\d+\s+ГРН|\nГРН и дата|\nСведения о|\nДополнительные)",
-            text
-        )
-        if m:
-            addr = re.sub(r"\s+", " ", m.group(1)).replace(" ,", ",").strip()
-            return addr
-    except Exception:
+        text = ""
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(pdf_bytes))
+            text = "\n".join((p.extract_text() or "") for p in reader.pages[:3])
+        except ImportError:
+            import zlib
+            chunks = []
+            for sm in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]*endstream", pdf_bytes, re.S):
+                raw_s = sm.group(1)
+                try:
+                    dec = zlib.decompress(raw_s).decode("latin-1", errors="ignore")
+                except Exception:
+                    dec = raw_s.decode("latin-1", errors="ignore")
+                for tm in re.finditer(r"<([0-9A-Fa-f]{4,})>", dec):
+                    hx = tm.group(1)
+                    if len(hx) % 4 == 0:
+                        try:
+                            chunks.append(bytes.fromhex(hx).decode("utf-16-be", errors="ignore"))
+                        except Exception:
+                            pass
+            text = " ".join(chunks)
+
+        addr_patterns = [
+            r"Адрес\s+(?:юридического\s+лица|\(место\s+нахождения\))[:\s]+([\s\S]{10,450}?)(?=\n\d{1,3}\s+[А-ЯЁа-яё]|\bГРН\b|\nДата\s+внесения|\nСведения\s+о|\nДополнительные)",
+            r"\b(\d{6},\s*[А-ЯЁ][^\n]{10,250}(?:\n[^\n]{3,120}){0,3}?)(?=\n\d{1,3}\s+[А-ЯЁа-яё]|\bГРН\b|\nДата\s+внесения|\nСведения\s+о|\nДополнительные|$)",
+            r"(?:Место\s+нахождения\s+юридического\s+лица|Адрес\s+места\s+жительства)[:\s]+([\s\S]{10,450}?)(?=\n\d{1,3}\s+[А-ЯЁа-яё]|\bГРН\b|\nДата\s+внесения|\nСведения\s+о|\nДополнительные)",
+        ]
+        for pat in addr_patterns:
+            m = re.search(pat, text, re.I)
+            if m:
+                addr = re.sub(r"\s+", " ", m.group(1)).replace(" ,", ",").strip()
+                addr = re.sub(
+                    r"^(?:\d{1,3}\s+)?(?:Адрес\s+юридического\s+лица|Адрес\s+\(место\s+нахождения\)|Место\s+нахождения\s+юридического\s+лица|Адрес\s+места\s+жительства)\s*[:\-]?\s*",
+                    "",
+                    addr,
+                    flags=re.I,
+                ).strip()
+                if re.search(r"\b\d{6}\s*,", addr):
+                    addr = re.sub(r"^.*?\b(\d{6}\s*,)", r"\1", addr)
+                if addr:
+                    return addr, "ok"
+        return "", f"regex_miss(len={len(text)})"
+    except Exception as ex:
+        return "", f"exc:{ex}"
+
+
+def _unwrap_itsoft_node(node):
+    """Merge '@attributes' into a dict copy for XML-style JSON from egrul.itsoft.ru."""
+    if not isinstance(node, dict):
+        return {}
+    out = dict(node)
+    attrs = out.pop("@attributes", None)
+    if isinstance(attrs, dict):
+        for k, v in attrs.items():
+            out.setdefault(k, v)
+    return out
+
+
+def _fmt_itsoft_pair(node, type_keys, name_keys, default_prefix=""):
+    if isinstance(node, list) and node:
+        node = node[0]
+    d = _unwrap_itsoft_node(node)
+    if not d:
         return ""
-    return ""
+    t = next((str(d[k]).strip() for k in type_keys if d.get(k)), default_prefix)
+    n = next((str(d[k]).strip() for k in name_keys if d.get(k)), "")
+    if not n:
+        return ""
+    if t and not n.lower().startswith(t.lower()):
+        return f"{t} {n}".strip()
+    return n
+
+
+def _fetch_address_from_itsoft(inn="", ogrn=""):
+    """Fetch full legal address from egrul.itsoft.ru open EGRUL JSON mirror. Returns (address, debug_msg)."""
+    import json
+    import shutil
+    import subprocess
+    import urllib.request
+
+    candidates = [x for x in (inn, ogrn) if x]
+    if not candidates:
+        return "", "itsoft_no_id"
+
+    last_err = ""
+    for ident in candidates:
+        url = f"https://egrul.itsoft.ru/{ident}.json"
+        try:
+            raw_text = ""
+            curl_bin = shutil.which("curl.exe") or shutil.which("curl")
+            if curl_bin:
+                proc = subprocess.run(
+                    [curl_bin, "-4", "--http1.1", "-L", "-sS", "-m", "8", "-A", "Mozilla/5.0", url],
+                    capture_output=True, text=True, encoding="utf-8", timeout=11
+                )
+                if proc.returncode == 0:
+                    raw_text = proc.stdout
+                else:
+                    last_err = f"itsoft_curl_{proc.returncode}"
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    raw_text = r.read().decode("utf-8", errors="ignore")
+
+            if not raw_text or not raw_text.strip().startswith("{"):
+                last_err = "itsoft_not_json"
+                continue
+
+            data = json.loads(raw_text)
+            sv_ul = data.get("СвЮЛ") or data.get("СвИП") or data
+            sv_addr = sv_ul.get("СвАдресЮЛ") or sv_ul.get("СвАдрМЖ") or {}
+            if not isinstance(sv_addr, dict):
+                last_err = "itsoft_no_addr_node"
+                continue
+
+            parts = []
+            # 1. FIAS format (СвАдрЮЛФИАС)
+            fias = _unwrap_itsoft_node(sv_addr.get("СвАдрЮЛФИАС"))
+            if fias:
+                if fias.get("Индекс"):
+                    parts.append(str(fias["Индекс"]).strip())
+                if fias.get("НаимРегион"):
+                    parts.append(str(fias["НаимРегион"]).strip())
+                mr = _fmt_itsoft_pair(fias.get("МуниципРайон"), ("ВидНаименование", "Тип"), ("Наим",))
+                if mr:
+                    parts.append(mr)
+                np_str = _fmt_itsoft_pair(fias.get("НаселенПункт"), ("Вид", "Тип"), ("Наим",))
+                if np_str and np_str.lower() not in (mr or "").lower():
+                    parts.append(np_str)
+                ps = _fmt_itsoft_pair(fias.get("ЭлПланСтруктур"), ("Тип",), ("Наим",))
+                if ps:
+                    parts.append(ps)
+                st = _fmt_itsoft_pair(fias.get("ЭлУлДорСети"), ("Тип",), ("Наим",))
+                if st:
+                    parts.append(st)
+                for bkey in ("Здание", "ПомещЗдания", "ПомещКварт"):
+                    bval = fias.get(bkey)
+                    items = bval if isinstance(bval, list) else ([bval] if bval else [])
+                    for item in items:
+                        bstr = _fmt_itsoft_pair(item, ("Тип",), ("Номер",))
+                        if bstr:
+                            parts.append(bstr)
+
+            # 2. KLADR format (АдресРФ)
+            if not parts:
+                rf = _unwrap_itsoft_node(sv_addr.get("АдресРФ"))
+                if rf:
+                    if rf.get("Индекс"):
+                        parts.append(str(rf["Индекс"]).strip())
+                    reg = _fmt_itsoft_pair(rf.get("Регион"), ("ТипРегион",), ("НаимРегион",))
+                    if reg:
+                        parts.append(reg)
+                    rn = _fmt_itsoft_pair(rf.get("Район"), ("ТипРайон",), ("НаимРайон",))
+                    if rn:
+                        parts.append(rn)
+                    gor = _fmt_itsoft_pair(rf.get("Город"), ("ТипГород",), ("НаимГород",))
+                    if gor:
+                        parts.append(gor)
+                    np_str = _fmt_itsoft_pair(rf.get("НаселПункт"), ("ТипНаселПункт",), ("НаимНаселПункт",))
+                    if np_str:
+                        parts.append(np_str)
+                    ul = _fmt_itsoft_pair(rf.get("Улица"), ("ТипУлица",), ("НаимУлица",))
+                    if ul:
+                        parts.append(ul)
+                    for k in ("Дом", "Корпус", "Кварт"):
+                        if rf.get(k):
+                            parts.append(str(rf[k]).strip())
+
+            addr = ", ".join(p for p in parts if p)
+            if addr:
+                return addr, "itsoft_ok"
+            last_err = "itsoft_empty_parts"
+        except Exception as ex:
+            last_err = f"itsoft_exc:{ex}"
+    return "", last_err
 
 
 def _parse_egrul_director(raw_g):
@@ -369,25 +578,30 @@ def lookup_egrul(raw_query, region=""):
     if len(clean_query) < 3:
         return 400, {"ok": False, "error": "Слишком короткий запрос для поиска в ЕГРЮЛ."}
 
+    import tempfile
+    cookie_fd, cookie_file = tempfile.mkstemp(prefix="egrul_", suffix=".txt")
+    os.close(cookie_fd)
     try:
         data1 = _http_egrul_request(
             "https://egrul.nalog.ru/",
-            data_dict={"query": clean_query, "region": region, "PreventChromeAutocomplete": ""}
+            data_dict={"query": clean_query, "region": region, "PreventChromeAutocomplete": ""},
+            cookie_file=cookie_file
         )
         token = data1.get("t")
         if not token:
             return 502, {"ok": False, "error": "ФНС не вернула токен поиска."}
 
-        data2 = _http_egrul_request(f"https://egrul.nalog.ru/search-result/{token}")
+        data2 = _http_egrul_request(f"https://egrul.nalog.ru/search-result/{token}", cookie_file=cookie_file)
         rows = data2.get("rows") or []
         if not rows and region:
             data1 = _http_egrul_request(
                 "https://egrul.nalog.ru/",
-                data_dict={"query": clean_query, "region": "", "PreventChromeAutocomplete": ""}
+                data_dict={"query": clean_query, "region": "", "PreventChromeAutocomplete": ""},
+                cookie_file=cookie_file
             )
             token = data1.get("t")
             if token:
-                data2 = _http_egrul_request(f"https://egrul.nalog.ru/search-result/{token}")
+                data2 = _http_egrul_request(f"https://egrul.nalog.ru/search-result/{token}", cookie_file=cookie_file)
                 rows = data2.get("rows") or []
 
         if not rows:
@@ -412,10 +626,24 @@ def lookup_egrul(raw_query, region=""):
         region_from_inn = inn_val[:2] if len(inn_val) >= 2 and inn_val[:2].isdigit() else ""
 
         full_address = row.get("a") or ""
+        addr_source = "search" if full_address else ""
+        addr_debug_parts = []
+        if not full_address and (inn_val or row.get("o")):
+            full_address, it_dbg = _fetch_address_from_itsoft(inn_val, row.get("o") or "")
+            if full_address:
+                addr_source = "itsoft"
+            elif it_dbg:
+                addr_debug_parts.append(it_dbg)
         if not full_address and row.get("t"):
-            full_address = _fetch_address_from_egrul_pdf(row.get("t"))
+            full_address, pdf_dbg = _fetch_address_from_egrul_pdf(row.get("t"), cookie_file=cookie_file)
+            if full_address:
+                addr_source = "pdf"
+            elif pdf_dbg:
+                addr_debug_parts.append(pdf_dbg)
+        addr_debug = "; ".join(addr_debug_parts)
         if not full_address:
             full_address = row.get("rn") or ""
+            addr_source = "region_only"
 
         post_m = re.search(r"\b(\d{6})\b", full_address)
         post_index = post_m.group(1) if post_m else ""
@@ -429,6 +657,8 @@ def lookup_egrul(raw_query, region=""):
                 "ogrn": row.get("o") or "",
                 "kpp": row.get("p") or "",
                 "address": full_address,
+                "addressSource": addr_source,
+                "addressDebug": addr_debug,
                 "postIndex": post_index,
                 "regionName": row.get("rn") or "",
                 "regionCode": region_from_inn,
@@ -442,12 +672,93 @@ def lookup_egrul(raw_query, region=""):
         }
     except Exception as ex:
         return 502, {"ok": False, "error": f"Ошибка запроса к ЕГРЮЛ: {ex}"}
+    finally:
+        try:
+            if os.path.exists(cookie_file):
+                os.remove(cookie_file)
+        except Exception:
+            pass
 
 
 @app.route("/api/egrul")
 def api_egrul():
     """Proxy lookup to FNS EGRUL (egrul.nalog.ru) by INN, OGRN, or organization name."""
     status, payload = lookup_egrul(request.args.get("query"), request.args.get("region"))
+    return jsonify(payload), status
+
+
+def _extract_pdf_bytes_text(raw_bytes):
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return 501, {"ok": False, "error": "Для чтения PDF на сервере требуется библиотека pypdf."}
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        pages = [(p.extract_text() or "").strip() for p in reader.pages]
+        text = "\n\n".join(t for t in pages if t)
+        if not text:
+            return 422, {"ok": False, "error": "В PDF не найден текстовый слой (возможно, это скан-изображение)."}
+        return 200, {"ok": True, "text": text}
+    except Exception as ex:
+        return 400, {"ok": False, "error": f"Ошибка чтения PDF: {ex}"}
+
+
+@app.route("/api/extract-pdf", methods=["POST"])
+def api_extract_pdf():
+    raw_bytes = request.get_data() if not request.files else request.files[next(iter(request.files))].read()
+    status, payload = _extract_pdf_bytes_text(raw_bytes)
+    return jsonify(payload), status
+
+
+def _extract_doc_bytes_text(raw_bytes):
+    """Extract readable text from legacy .doc (Word 97-2003) via Word/LibreOffice if available, or UTF-16LE/CP1251 binary scan."""
+    import tempfile
+    import subprocess
+    import shutil
+
+    # 1. Try LibreOffice if installed
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if soffice:
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                in_path = os.path.join(td, "input.doc")
+                with open(in_path, "wb") as f:
+                    f.write(raw_bytes)
+                subprocess.run([soffice, "--headless", "--convert-to", "txt:Text", "--outdir", td, in_path], capture_output=True, timeout=20)
+                out_path = os.path.join(td, "input.txt")
+                if os.path.exists(out_path):
+                    txt = open(out_path, "r", encoding="utf-8", errors="replace").read().strip()
+                    if txt:
+                        return 200, {"ok": True, "text": txt}
+        except Exception:
+            pass
+
+    # 2. Pure-Python fallback: scan UTF-16LE and CP1251 text runs in OLE2 .doc
+    chunks = []
+    # UTF-16LE runs (standard in Word 97-2003 Cyrillic documents)
+    u16 = raw_bytes.decode("utf-16-le", errors="ignore")
+    for m in re.finditer(r"[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9\s.,:;!?\"'«»()\-–—/№%]{12,}", u16):
+        s = re.sub(r"\s+", " ", m.group(0)).strip()
+        if len(s) >= 12:
+            chunks.append(s)
+
+    if len("".join(chunks)) < 200:
+        cp = raw_bytes.decode("cp1251", errors="ignore")
+        for m in re.finditer(r"[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9\s.,:;!?\"'«»()\-–—/№%]{12,}", cp):
+            s = re.sub(r"\s+", " ", m.group(0)).strip()
+            if len(s) >= 12 and s not in chunks:
+                chunks.append(s)
+
+    text = "\n".join(chunks).strip()
+    if not text:
+        return 422, {"ok": False, "error": "Не удалось извлечь текст из .doc файла."}
+    return 200, {"ok": True, "text": text}
+
+
+@app.route("/api/extract-doc", methods=["POST"])
+def api_extract_doc():
+    raw_bytes = request.get_data() if not request.files else request.files[next(iter(request.files))].read()
+    status, payload = _extract_doc_bytes_text(raw_bytes)
     return jsonify(payload), status
 
 
@@ -492,6 +803,33 @@ def _run_stdlib_server(host="127.0.0.1", port=5000):
                 self.path = "/index.html"
             return super().do_GET()
 
+        def do_POST(self):
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/extract-pdf":
+                length = int(self.headers.get("Content-Length") or 0)
+                raw_bytes = self.rfile.read(length) if length > 0 else b""
+                status, payload = _extract_pdf_bytes_text(raw_bytes)
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/extract-doc":
+                length = int(self.headers.get("Content-Length") or 0)
+                raw_bytes = self.rfile.read(length) if length > 0 else b""
+                status, payload = _extract_doc_bytes_text(raw_bytes)
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
         def log_message(self, format, *args):
             pass
 
@@ -501,8 +839,9 @@ def _run_stdlib_server(host="127.0.0.1", port=5000):
 
 
 if __name__ == "__main__":
+    port = int(os.environ.get("TZ_PORT") or "5000")
     if HAS_FLASK:
-        print("Starting Engineering Surveys Task Web Application on http://127.0.0.1:5000 ...")
-        app.run(host="127.0.0.1", port=5000, debug=False)
+        print(f"Starting Engineering Surveys Task Web Application on http://127.0.0.1:{port} ...")
+        app.run(host="127.0.0.1", port=port, debug=False)
     else:
-        _run_stdlib_server("127.0.0.1", 5000)
+        _run_stdlib_server("127.0.0.1", port)

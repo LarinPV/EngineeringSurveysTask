@@ -266,7 +266,7 @@ const PRESET_AREAL = {
     "suggestions": "-",
     "insideControlQuality": "осуществляется исполнителем инженерных изысканий",
     "compositionOrderTransfer": "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).",
-    "modelFormat": "отсутствуют",
+    "modelFormat": "не требуется",
     "usedNorms": [
       {
         "name": "Градостроительный кодекс РФ № 190-ФЗ",
@@ -534,7 +534,7 @@ const PRESET_LINEAR = {
     "suggestions": "-",
     "insideControlQuality": "осуществляется исполнителем инженерных изысканий",
     "compositionOrderTransfer": "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).",
-    "modelFormat": "отсутствуют"
+    "modelFormat": "не требуется"
   },
   "availableDocuments": [
     {
