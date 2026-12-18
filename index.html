@@ -167,30 +167,37 @@
                 <div class="card">
                     <div class="card-header flex-between">
                         <h3>Утверждающее лицо (Автор с ролью «Утверждено») <span class="req">*</span></h3>
-                        <button type="button" class="btn btn-outline btn-xs" id="btnEgrulAuthor" title="Заполнить реквизиты организации и руководителя из ЕГРЮЛ по ИНН, ОГРН или названию">
-                            <i class="fa-solid fa-magnifying-glass"></i> Заполнить из ЕГРЮЛ
+                        <button type="button" class="btn btn-outline btn-xs" id="btnEgrulAuthor" title="Заполнить реквизиты организации или ИП из ЕГРЮЛ/ЕГРИП по ИНН, ОГРН/ОГРНИП или названию/ФИО">
+                            <i class="fa-solid fa-magnifying-glass"></i> Заполнить из ЕГРЮЛ/ЕГРИП
                         </button>
                     </div>
                     <div class="card-body">
+                        <div class="form-group mb-3">
+                            <label for="authorEntityType">Тип утверждающего лица <span class="req">*</span></label>
+                            <select id="authorEntityType" class="form-control">
+                                <option value="Organization">Организация</option>
+                                <option value="IndividualEntrepreneur">ИП / частное лицо</option>
+                            </select>
+                        </div>
                         <div class="grid-2">
-                            <div class="form-group">
+                            <div class="form-group author-org-only">
                                 <label for="authorOrgFullName">Полное наименование организации <span class="req">*</span></label>
                                 <input type="text" id="authorOrgFullName" class="form-control" placeholder='ООО "Технический заказчик"' required>
                             </div>
-                            <div class="form-group">
+                            <div class="form-group author-org-only">
                                 <label for="authorOrgShortName">Сокращенное наименование</label>
                                 <input type="text" id="authorOrgShortName" class="form-control" placeholder='ООО "Техзаказчик"'>
                             </div>
                             <div class="form-group">
-                                <label for="authorOrgInn">ИНН <span class="req">*</span></label>
+                                <label for="authorOrgInn" id="authorOrgInnLabel">ИНН <span class="req">*</span></label>
                                 <input type="text" id="authorOrgInn" class="form-control" placeholder="10 или 12 цифр" maxlength="12" required>
                             </div>
-                            <div class="form-group">
+                            <div class="form-group author-org-only">
                                 <label for="authorOrgKpp">КПП <span class="req">*</span></label>
                                 <input type="text" id="authorOrgKpp" class="form-control" placeholder="9 цифр" maxlength="9" required>
                             </div>
                             <div class="form-group">
-                                <label for="authorOrgOgrn">ОГРН <span class="req">*</span></label>
+                                <label for="authorOrgOgrn" id="authorOrgOgrnLabel">ОГРН <span class="req">*</span></label>
                                 <input type="text" id="authorOrgOgrn" class="form-control" placeholder="13 или 15 цифр" maxlength="15" required>
                             </div>
                             <div class="form-group">
@@ -199,11 +206,15 @@
                             </div>
                         </div>
 
-                        <h4 class="mt-3 mb-2"><i class="fa-solid fa-map-location-dot"></i> Адрес организации</h4>
+                        <h4 class="mt-3 mb-2" id="authorAddressHeader"><i class="fa-solid fa-map-location-dot"></i> Адрес организации</h4>
                         <div class="grid-3">
                             <div class="form-group">
                                 <label for="authorRegionCode">Субъект РФ <span class="req">*</span></label>
                                 <select id="authorRegionCode" class="form-control region-select" required></select>
+                            </div>
+                            <div class="form-group author-ip-only" id="authorPostIndexGroup" style="display:none;">
+                                <label for="authorPostIndex">Почтовый индекс <span class="req">*</span></label>
+                                <input type="text" id="authorPostIndex" class="form-control" placeholder="6 цифр (например 644000)" maxlength="6">
                             </div>
                             <div class="form-group">
                                 <label for="authorOktmoCode">Код ОКТМО <span class="req">*</span></label>
@@ -219,7 +230,7 @@
                             </div>
                         </div>
 
-                        <h4 class="mt-3 mb-2"><i class="fa-solid fa-user-check"></i> Представитель (подписант)</h4>
+                        <h4 class="mt-3 mb-2" id="authorRepHeader"><i class="fa-solid fa-user-check"></i> Представитель (подписант)</h4>
                         <div class="grid-3">
                             <div class="form-group">
                                 <label for="authorRepSurname">Фамилия <span class="req">*</span></label>
@@ -233,7 +244,7 @@
                                 <label for="authorRepPatronymic">Отчество</label>
                                 <input type="text" id="authorRepPatronymic" class="form-control" placeholder="Иванович">
                             </div>
-                            <div class="form-group">
+                            <div class="form-group author-org-only">
                                 <label for="authorRepPosition">Должность <span class="req">*</span></label>
                                 <input type="text" id="authorRepPosition" class="form-control" placeholder="Генеральный директор" required>
                             </div>
@@ -1416,11 +1427,11 @@
 
     <script src="./static/js/dictionaries.js?v=1.8"></script>
     <script src="./static/js/presets.js?v=1.9"></script>
-    <script src="./static/js/xml_builder.js?v=1.8"></script>
-    <script src="./static/js/xml_parser.js?v=1.8"></script>
+    <script src="./static/js/xml_builder.js?v=1.9"></script>
+    <script src="./static/js/xml_parser.js?v=1.10"></script>
     <script src="./static/js/preview_renderer.js?v=1.8"></script>
     <script src="./static/js/docx_importer.js?v=1.20"></script>
-    <script src="./static/js/ai_importer.js?v=1.21"></script>
-    <script src="./static/js/app.js?v=1.27"></script>
+    <script src="./static/js/ai_importer.js?v=1.22"></script>
+    <script src="./static/js/app.js?v=1.30"></script>
 </body>
 </html>

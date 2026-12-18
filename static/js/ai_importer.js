@@ -217,11 +217,13 @@
   "contractNumber": "номер договора-основания (или Б/Н)",
   "contractDate": "YYYY-MM-DD",
   "customer": {
-    "fullName": "полное наименование заказчика (застройщика)",
-    "abbreviatedName": "сокращенное наименование, например ООО \"Заказчик\"",
-    "inn": "ИНН (10/12 цифр) или ''",
-    "kpp": "КПП (9 цифр) или ''",
-    "ogrn": "ОГРН (13/15 цифр) или ''",
+    "entityType": "org | ip | person (укажи ip для ИП или person для физлица, иначе org)",
+    "fullName": "полное наименование заказчика (застройщика) или ФИО ИП/физлица",
+    "abbreviatedName": "сокращенное наименование, например ООО \"Заказчик\" или ИП Иванов И.И.",
+    "inn": "ИНН (10 цифр для юрлица, 12 цифр для ИП) или ''",
+    "kpp": "КПП (9 цифр для юрлица, для ИП/физлица пусто '')",
+    "ogrn": "ОГРН (13 цифр для юрлица, для ИП пусто '')",
+    "ogrnip": "ОГРНИП (15 цифр для ИП) или ''",
     "address": "юридический адрес заказчика (если указан в ТЗ; НЕ подставляй сюда адрес стройплощадки!) или ''",
     "repSurname": "ТОЛЬКО фамилия подписанта от заказчика (например Иванов, НИКОГДА не пиши 'Директор'!)",
     "repName": "Имя или инициал с точкой (Д.)",
@@ -692,12 +694,19 @@ ${filesText}`;
         const isLinear = aiData.objectKind === "linear";
 
         const custRaw = aiData.customer || {};
+        const custInn = (custRaw.inn || "").trim();
+        const custKpp = (custRaw.kpp || "").trim();
+        const custOgrn = (custRaw.ogrn || "").trim();
+        const custOgrnip = (custRaw.ogrnip || (custOgrn.length === 15 ? custOgrn : "")).trim();
+        const custName = (custRaw.fullName || custRaw.abbreviatedName || "").trim();
+        const isCustomerIp = custRaw.entityType === "ip" || /^(?:ИП|Индивидуальный\s+предприниматель)\b/i.test(custName) || (/^\d{12}$/.test(custInn) && !custKpp) || Boolean(custOgrnip);
+        const isCustomerPerson = custRaw.entityType === "person";
         const customer = {
             fullName: custRaw.fullName || custRaw.abbreviatedName || "",
             abbreviatedName: custRaw.abbreviatedName || custRaw.fullName || "",
-            inn: custRaw.inn || "",
-            kpp: custRaw.kpp || "",
-            ogrn: custRaw.ogrn || "",
+            inn: custInn,
+            kpp: custKpp,
+            ogrn: custOgrn,
             noprizNumber: "Не требуется",
             regionCode,
             oktmoCode: defOktmoCode,
@@ -750,7 +759,44 @@ ${filesText}`;
             email: resRaw.email || ""
         };
 
-        const authors = [{ type: "Organization", organization: customer, representatives: [customerRep] }];
+        const custPostIndex = (custRaw.address || "").match(/\b(\d{6})\b/)?.[1] || "";
+        const approverAuthor = (isCustomerIp || isCustomerPerson)
+            ? {
+                type: "IndividualEntrepreneur",
+                individualEntrepreneur: {
+                    functionalRole: "Утверждено",
+                    noprizNumber: "Не требуется",
+                    surname: customerRep.surname,
+                    name: customerRep.name,
+                    patronymic: customerRep.patronymic,
+                    ogrnip: custOgrnip,
+                    inn: custInn,
+                    regionCode,
+                    postIndex: custPostIndex,
+                    oktmoCode: defOktmoCode,
+                    oktmoName: defOktmoName,
+                    note: custRaw.address || "",
+                    email: custRaw.email || ""
+                }
+            }
+            : { type: "Organization", organization: customer, representatives: [customerRep] };
+        const developerEntry = (isCustomerIp || isCustomerPerson)
+            ? {
+                type: "Person",
+                person: {
+                    surname: customerRep.surname,
+                    name: customerRep.name,
+                    patronymic: customerRep.patronymic,
+                    regionCode,
+                    postIndex: custPostIndex,
+                    oktmoCode: defOktmoCode,
+                    oktmoName: defOktmoName,
+                    note: custRaw.address || "",
+                    email: custRaw.email || ""
+                }
+            }
+            : { type: "Organization", organization: customer };
+        const authors = [approverAuthor];
         if (researcher.fullName || researcher.inn || researcherRep.surname) {
             authors.push({ type: "Organization", organization: researcher, representatives: [researcherRep] });
         }
@@ -859,7 +905,7 @@ ${filesText}`;
             }],
             constructionType: aiData.constructionType || "строительство",
             engineeringSurveyTimePeriod: aiData.timePeriod || "Согласно календарному графику договора",
-            developers: [{ organization: customer }],
+            developers: [developerEntry],
             technicalCustomers: [],
             researchers: [{
                 organization: researcher,

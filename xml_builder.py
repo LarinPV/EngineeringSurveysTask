@@ -80,6 +80,83 @@ def build_russian_address(parent, addr_data):
         
     return ra
 
+def _extract_post_index(addr_data):
+    raw = str(addr_data.get("postIndex") or "").strip()
+    if re.match(r"^\d{6}$", raw):
+        return raw
+    m = re.search(r"\b(\d{6})\b", str(addr_data.get("note") or addr_data.get("addressNote") or ""))
+    return m.group(1) if m else "101000"
+
+
+def build_russian_post_address(parent, addr_data):
+    """Builds tRussianPostAddress inside PostAddress."""
+    ra = ET.SubElement(parent, "RussianPostAddress")
+    region = addr_data.get("regionCode") or "77"
+    ET.SubElement(ra, "RegionCode").text = str(region)
+    ET.SubElement(ra, "PostIndex").text = _extract_post_index(addr_data)
+    ET.SubElement(ra, "OKTMOCode").text = addr_data.get("oktmoCode") or "45382000"
+    ET.SubElement(ra, "OKTMOName").text = addr_data.get("oktmoName") or "муниципальный округ Тверской"
+
+    note = addr_data.get("note") or addr_data.get("addressNote")
+    city = addr_data.get("city")
+    street = addr_data.get("street")
+    building = addr_data.get("building")
+    if note:
+        ET.SubElement(ra, "Note").text = note
+    elif city or street or building:
+        if addr_data.get("district"):
+            ET.SubElement(ra, "District").text = addr_data["district"]
+        if city:
+            ET.SubElement(ra, "City").text = city
+        if addr_data.get("settlement"):
+            ET.SubElement(ra, "Settlement").text = addr_data["settlement"]
+        if street:
+            ET.SubElement(ra, "Street").text = street
+        if building:
+            ET.SubElement(ra, "Building").text = building
+        if addr_data.get("room"):
+            ET.SubElement(ra, "Room").text = addr_data["room"]
+    else:
+        ET.SubElement(ra, "Note").text = f"Россия, регион {region}"
+    return ra
+
+
+def build_individual_entrepreneur(parent, ip_data, default_role="Утверждено"):
+    """Builds tIndividualEntrepreneurNOPRIZ inside Author."""
+    role = ip_data.get("functionalRole") or default_role
+    nopriz = ip_data.get("noprizNumber") or "Не требуется"
+    ip_el = ET.SubElement(parent, "IndividualEntrepreneur", {
+        "FunctionalRole": role,
+        "NOPRIZNumber": nopriz,
+    })
+    ET.SubElement(ip_el, "Surname").text = ip_data.get("surname") or "Иванов"
+    ET.SubElement(ip_el, "Name").text = ip_data.get("name") or "Иван"
+    if ip_data.get("patronymic"):
+        ET.SubElement(ip_el, "Patronymic").text = ip_data["patronymic"]
+    ET.SubElement(ip_el, "OGRNIP").text = ip_data.get("ogrnip") or "304770000000001"
+    if ip_data.get("inn"):
+        ET.SubElement(ip_el, "INN").text = ip_data["inn"]
+    post_addr = ET.SubElement(ip_el, "PostAddress")
+    build_russian_post_address(post_addr, ip_data.get("address", ip_data))
+    if ip_data.get("email"):
+        ET.SubElement(ip_el, "Email").text = ip_data["email"]
+    return ip_el
+
+
+def build_person(parent, p_data):
+    """Builds tPersonNoSNILS inside Developer."""
+    p_el = ET.SubElement(parent, "Person")
+    ET.SubElement(p_el, "Surname").text = p_data.get("surname") or "Иванов"
+    ET.SubElement(p_el, "Name").text = p_data.get("name") or "Иван"
+    if p_data.get("patronymic"):
+        ET.SubElement(p_el, "Patronymic").text = p_data["patronymic"]
+    post_addr = ET.SubElement(p_el, "PostAddress")
+    build_russian_post_address(post_addr, p_data.get("address", p_data))
+    if p_data.get("email"):
+        ET.SubElement(p_el, "Email").text = p_data["email"]
+    return p_el
+
+
 def build_organization(parent, org_data, is_nopriz=False):
     """
     Builds tOrganization or tOrganizationNOPRIZ
@@ -246,25 +323,32 @@ def generate_xml_element(data):
         }]
         
     has_approved = False
-    for a in authors_list:
+    for idx, a in enumerate(authors_list):
         a_el = ET.SubElement(authors_el, "Author")
-        # Organization choice
-        org_data = a.get("organization", {})
-        build_organization(a_el, org_data, is_nopriz=True)
-        
-        reps_el = ET.SubElement(a_el, "Representatives")
-        for rep in a.get("representatives", []):
-            role = rep.get("functionalRole", "Утверждено")
+        if a.get("type") == "IndividualEntrepreneur" or a.get("individualEntrepreneur"):
+            ip_data = a.get("individualEntrepreneur", a)
+            role = ip_data.get("functionalRole") or ("Утверждено" if idx == 0 else "Согласовано")
             if role == "Утверждено":
                 has_approved = True
-            r_el = ET.SubElement(reps_el, "Representative", {"FunctionalRole": role})
-            ET.SubElement(r_el, "Surname").text = rep.get("surname", "Иванов")
-            ET.SubElement(r_el, "Name").text = rep.get("name", "Иван")
-            if rep.get("patronymic"):
-                ET.SubElement(r_el, "Patronymic").text = rep["patronymic"]
-            ET.SubElement(r_el, "Position").text = rep.get("position", "Руководитель")
-            if rep.get("email"):
-                ET.SubElement(r_el, "Email").text = rep["email"]
+            build_individual_entrepreneur(a_el, ip_data, default_role=role)
+        else:
+            # Organization choice
+            org_data = a.get("organization", {})
+            build_organization(a_el, org_data, is_nopriz=True)
+
+            reps_el = ET.SubElement(a_el, "Representatives")
+            for rep in a.get("representatives", []):
+                role = rep.get("functionalRole", "Утверждено")
+                if role == "Утверждено":
+                    has_approved = True
+                r_el = ET.SubElement(reps_el, "Representative", {"FunctionalRole": role})
+                ET.SubElement(r_el, "Surname").text = rep.get("surname", "Иванов")
+                ET.SubElement(r_el, "Name").text = rep.get("name", "Иван")
+                if rep.get("patronymic"):
+                    ET.SubElement(r_el, "Patronymic").text = rep["patronymic"]
+                ET.SubElement(r_el, "Position").text = rep.get("position", "Руководитель")
+                if rep.get("email"):
+                    ET.SubElement(r_el, "Email").text = rep["email"]
                 
     if not has_approved and authors_el.findall(".//Representative"):
         authors_el.find(".//Representative").set("FunctionalRole", "Утверждено")
@@ -480,10 +564,16 @@ def generate_xml_element(data):
 
     if devs:
         for d in devs:
-            d_org = d.get("organization", d)
-            if d_org and d_org.get("fullName"):
-                dev_el = ET.SubElement(content_el, "Developer")
-                build_organization(dev_el, d_org)
+            if d.get("type") == "Person" or d.get("person"):
+                p_data = d.get("person", d)
+                if p_data and (p_data.get("surname") or p_data.get("name")):
+                    dev_el = ET.SubElement(content_el, "Developer")
+                    build_person(dev_el, p_data)
+            else:
+                d_org = d.get("organization", d)
+                if d_org and d_org.get("fullName"):
+                    dev_el = ET.SubElement(content_el, "Developer")
+                    build_organization(dev_el, d_org)
 
     if tcs:
         for tc in tcs:

@@ -124,6 +124,44 @@ img.save(r"$IcoPath", format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (48
     Write-Host "[OK]   Иконка сгенерирована" -ForegroundColor Green
 }
 
+# 4.5. Автономная сборка через PyInstaller (не требует Python на целевом ПК)
+if ($PyCmd) {
+    $pyArgsPrefix = if ($PyCmd -eq "py") { @("-3") } else { @() }
+    $null = & $PyCmd @($pyArgsPrefix + @("-m", "PyInstaller", "--version")) 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "[OK]   PyInstaller найден — собираю автономный TzMinstroy.exe (без требований Python)..." -ForegroundColor Green
+        $TmpPi = "$env:TEMP\tz_pyinstaller"
+        if (Test-Path $TmpPi) { Remove-Item -Recurse -Force $TmpPi }
+        New-Item -ItemType Directory -Path $TmpPi | Out-Null
+        $icoArgs = if (Test-Path $IcoPath) { @("--icon", $IcoPath) } else { @() }
+        & $PyCmd @($pyArgsPrefix + @(
+            "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "TzMinstroy"
+        ) + $icoArgs + @(
+            "--add-data", "$RootDir\index.html;.",
+            "--add-data", "$RootDir\static;static",
+            "--add-data", "$RootDir\EngineeringSurveysTask-01-00;EngineeringSurveysTask-01-00",
+            "--hidden-import", "xmlschema",
+            "--hidden-import", "lxml.etree",
+            "--hidden-import", "lxml._elementpath",
+            "--hidden-import", "pypdf",
+            "--hidden-import", "werkzeug.serving",
+            "--collect-data", "xmlschema",
+            "--distpath", $RootDir,
+            "--workpath", "$TmpPi\work",
+            "--specpath", $TmpPi,
+            "$RootDir\app.py"
+        ))
+        $piExit = $LASTEXITCODE
+        Remove-Item -Recurse -Force $TmpPi -ErrorAction SilentlyContinue
+        if ($piExit -eq 0 -and (Test-Path "$RootDir\TzMinstroy.exe")) {
+            Write-Host "`n[ГОТОВО] Собран автономный файл: $RootDir\TzMinstroy.exe" -ForegroundColor Green
+            Get-Item "$RootDir\TzMinstroy.exe" | Select-Object Name, Length, LastWriteTime
+            exit 0
+        }
+        Write-Host "[WARN] PyInstaller завершился с кодом $piExit, переключаюсь на C# лаунчер." -ForegroundColor Yellow
+    }
+}
+
 # 5. Упаковка файлов сайта в ZIP
 $ZipPath = "$env:TEMP\site_payload.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }

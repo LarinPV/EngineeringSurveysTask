@@ -748,30 +748,51 @@ function collectFormData() {
     };
 
     // Authors (Approver + Agreed authors)
-    const authors = [{
-        type: "Organization",
-        organization: {
-            fullName: document.getElementById("authorOrgFullName")?.value.trim() || "",
-            abbreviatedName: document.getElementById("authorOrgShortName")?.value.trim() || "",
-            inn: document.getElementById("authorOrgInn")?.value.trim() || "",
-            kpp: document.getElementById("authorOrgKpp")?.value.trim() || "",
-            ogrn: document.getElementById("authorOrgOgrn")?.value.trim() || "",
-            noprizNumber: document.getElementById("authorOrgNopriz")?.value.trim() || "Не требуется",
-            email: document.getElementById("authorRepEmail")?.value.trim() || "",
-            regionCode: document.getElementById("authorRegionCode")?.value || "77",
-            oktmoCode: document.getElementById("authorOktmoCode")?.value.trim() || "45382000",
-            oktmoName: document.getElementById("authorOktmoName")?.value.trim() || "муниципальный округ Тверской",
-            note: document.getElementById("authorAddressNote")?.value.trim() || ""
-        },
-        representatives: [{
-            functionalRole: "Утверждено",
-            surname: document.getElementById("authorRepSurname")?.value.trim() || "",
-            name: document.getElementById("authorRepName")?.value.trim() || "",
-            patronymic: document.getElementById("authorRepPatronymic")?.value.trim() || "",
-            position: document.getElementById("authorRepPosition")?.value.trim() || "",
-            email: document.getElementById("authorRepEmail")?.value.trim() || ""
-        }]
-    }];
+    const authorEntityType = document.getElementById("authorEntityType")?.value || "Organization";
+    const approverItem = authorEntityType === "IndividualEntrepreneur"
+        ? {
+            type: "IndividualEntrepreneur",
+            individualEntrepreneur: {
+                functionalRole: "Утверждено",
+                noprizNumber: document.getElementById("authorOrgNopriz")?.value.trim() || "Не требуется",
+                surname: document.getElementById("authorRepSurname")?.value.trim() || "",
+                name: document.getElementById("authorRepName")?.value.trim() || "",
+                patronymic: document.getElementById("authorRepPatronymic")?.value.trim() || "",
+                ogrnip: document.getElementById("authorOrgOgrn")?.value.trim() || "",
+                inn: document.getElementById("authorOrgInn")?.value.trim() || "",
+                regionCode: document.getElementById("authorRegionCode")?.value || "77",
+                postIndex: document.getElementById("authorPostIndex")?.value.trim() || "",
+                oktmoCode: document.getElementById("authorOktmoCode")?.value.trim() || "45382000",
+                oktmoName: document.getElementById("authorOktmoName")?.value.trim() || "муниципальный округ Тверской",
+                note: document.getElementById("authorAddressNote")?.value.trim() || "",
+                email: document.getElementById("authorRepEmail")?.value.trim() || ""
+            }
+        }
+        : {
+            type: "Organization",
+            organization: {
+                fullName: document.getElementById("authorOrgFullName")?.value.trim() || "",
+                abbreviatedName: document.getElementById("authorOrgShortName")?.value.trim() || "",
+                inn: document.getElementById("authorOrgInn")?.value.trim() || "",
+                kpp: document.getElementById("authorOrgKpp")?.value.trim() || "",
+                ogrn: document.getElementById("authorOrgOgrn")?.value.trim() || "",
+                noprizNumber: document.getElementById("authorOrgNopriz")?.value.trim() || "Не требуется",
+                email: document.getElementById("authorRepEmail")?.value.trim() || "",
+                regionCode: document.getElementById("authorRegionCode")?.value || "77",
+                oktmoCode: document.getElementById("authorOktmoCode")?.value.trim() || "45382000",
+                oktmoName: document.getElementById("authorOktmoName")?.value.trim() || "муниципальный округ Тверской",
+                note: document.getElementById("authorAddressNote")?.value.trim() || ""
+            },
+            representatives: [{
+                functionalRole: "Утверждено",
+                surname: document.getElementById("authorRepSurname")?.value.trim() || "",
+                name: document.getElementById("authorRepName")?.value.trim() || "",
+                patronymic: document.getElementById("authorRepPatronymic")?.value.trim() || "",
+                position: document.getElementById("authorRepPosition")?.value.trim() || "",
+                email: document.getElementById("authorRepEmail")?.value.trim() || ""
+            }]
+        };
+    const authors = [approverItem];
 
     document.querySelectorAll("#agreedAuthorsContainer .agreed-author-card").forEach(card => {
         authors.push({
@@ -803,20 +824,39 @@ function collectFormData() {
     // Developers
     const developers = [];
     document.querySelectorAll("#developersContainer .developer-card").forEach(card => {
-        developers.push({
-            organization: {
-                fullName: card.querySelector(".dev-org-fullname")?.value.trim() || "",
-                abbreviatedName: card.querySelector(".dev-org-shortname")?.value.trim() || "",
-                inn: card.querySelector(".dev-org-inn")?.value.trim() || "",
-                kpp: card.querySelector(".dev-org-kpp")?.value.trim() || "",
-                ogrn: card.querySelector(".dev-org-ogrn")?.value.trim() || "",
-                email: card.querySelector(".dev-org-email")?.value.trim() || "",
-                regionCode: card.querySelector(".dev-org-region")?.value || "77",
-                oktmoCode: card.querySelector(".dev-org-oktmo-code")?.value.trim() || "45382000",
-                oktmoName: card.querySelector(".dev-org-oktmo-name")?.value.trim() || "муниципальный округ Тверской",
-                note: card.querySelector(".dev-org-address")?.value.trim() || ""
-            }
-        });
+        const devType = card.querySelector(".dev-entity-type")?.value || "Organization";
+        if (devType === "Person") {
+            developers.push({
+                type: "Person",
+                person: {
+                    surname: card.querySelector(".dev-person-surname")?.value.trim() || "",
+                    name: card.querySelector(".dev-person-name")?.value.trim() || "",
+                    patronymic: card.querySelector(".dev-person-patronymic")?.value.trim() || "",
+                    email: card.querySelector(".dev-org-email")?.value.trim() || "",
+                    regionCode: card.querySelector(".dev-org-region")?.value || "77",
+                    postIndex: card.querySelector(".dev-person-postindex")?.value.trim() || "",
+                    oktmoCode: card.querySelector(".dev-org-oktmo-code")?.value.trim() || "45382000",
+                    oktmoName: card.querySelector(".dev-org-oktmo-name")?.value.trim() || "муниципальный округ Тверской",
+                    note: card.querySelector(".dev-org-address")?.value.trim() || ""
+                }
+            });
+        } else {
+            developers.push({
+                type: "Organization",
+                organization: {
+                    fullName: card.querySelector(".dev-org-fullname")?.value.trim() || "",
+                    abbreviatedName: card.querySelector(".dev-org-shortname")?.value.trim() || "",
+                    inn: card.querySelector(".dev-org-inn")?.value.trim() || "",
+                    kpp: card.querySelector(".dev-org-kpp")?.value.trim() || "",
+                    ogrn: card.querySelector(".dev-org-ogrn")?.value.trim() || "",
+                    email: card.querySelector(".dev-org-email")?.value.trim() || "",
+                    regionCode: card.querySelector(".dev-org-region")?.value || "77",
+                    oktmoCode: card.querySelector(".dev-org-oktmo-code")?.value.trim() || "45382000",
+                    oktmoName: card.querySelector(".dev-org-oktmo-name")?.value.trim() || "муниципальный округ Тверской",
+                    note: card.querySelector(".dev-org-address")?.value.trim() || ""
+                }
+            });
+        }
     });
 
     // Technical Customers
@@ -1006,28 +1046,52 @@ function populateForm(data, shouldSaveDraft = false) {
         document.getElementById("reqSecurityLabel").value = data.requisites.securityLabel || "0";
 
         const authors = data.requisites.authors || [];
-        const approver = authors.find(a => a.representatives?.some(r => r.functionalRole === "Утверждено")) || authors[0];
-        if (approver?.organization) {
-            const org = approver.organization;
-            document.getElementById("authorOrgFullName").value = org.fullName || "";
-            document.getElementById("authorOrgShortName").value = org.abbreviatedName || "";
-            document.getElementById("authorOrgInn").value = org.inn || "";
-            document.getElementById("authorOrgKpp").value = org.kpp || "";
-            document.getElementById("authorOrgOgrn").value = org.ogrn || "";
-            document.getElementById("authorOrgNopriz").value = org.noprizNumber || "Не требуется";
-            document.getElementById("authorRegionCode").value = org.regionCode || "77";
-            document.getElementById("authorOktmoCode").value = org.oktmoCode || "45382000";
-            document.getElementById("authorOktmoName").value = org.oktmoName || "муниципальный округ Тверской";
-            document.getElementById("authorAddressNote").value = org.note || "";
-        }
+        const approver = authors.find(a =>
+            a.individualEntrepreneur?.functionalRole === "Утверждено" ||
+            a.representatives?.some(r => r.functionalRole === "Утверждено")
+        ) || authors[0];
+        if (approver?.type === "IndividualEntrepreneur" || approver?.individualEntrepreneur) {
+            const ip = approver.individualEntrepreneur || approver;
+            toggleAuthorEntityType("IndividualEntrepreneur");
+            document.getElementById("authorOrgInn").value = ip.inn || "";
+            document.getElementById("authorOrgOgrn").value = ip.ogrnip || "";
+            document.getElementById("authorOrgNopriz").value = ip.noprizNumber || "Не требуется";
+            document.getElementById("authorRegionCode").value = ip.regionCode || "77";
+            if (document.getElementById("authorPostIndex")) {
+                document.getElementById("authorPostIndex").value = ip.postIndex || (ip.note?.match(/\b(\d{6})\b/)?.[1] || "");
+            }
+            document.getElementById("authorOktmoCode").value = ip.oktmoCode || "45382000";
+            document.getElementById("authorOktmoName").value = ip.oktmoName || "муниципальный округ Тверской";
+            document.getElementById("authorAddressNote").value = ip.note || "";
+            document.getElementById("authorRepSurname").value = ip.surname || "";
+            document.getElementById("authorRepName").value = ip.name || "";
+            document.getElementById("authorRepPatronymic").value = ip.patronymic || "";
+            document.getElementById("authorRepPosition").value = "";
+            document.getElementById("authorRepEmail").value = ip.email || "";
+        } else {
+            toggleAuthorEntityType("Organization");
+            if (approver?.organization) {
+                const org = approver.organization;
+                document.getElementById("authorOrgFullName").value = org.fullName || "";
+                document.getElementById("authorOrgShortName").value = org.abbreviatedName || "";
+                document.getElementById("authorOrgInn").value = org.inn || "";
+                document.getElementById("authorOrgKpp").value = org.kpp || "";
+                document.getElementById("authorOrgOgrn").value = org.ogrn || "";
+                document.getElementById("authorOrgNopriz").value = org.noprizNumber || "Не требуется";
+                document.getElementById("authorRegionCode").value = org.regionCode || "77";
+                document.getElementById("authorOktmoCode").value = org.oktmoCode || "45382000";
+                document.getElementById("authorOktmoName").value = org.oktmoName || "муниципальный округ Тверской";
+                document.getElementById("authorAddressNote").value = org.note || "";
+            }
 
-        const rep = approver?.representatives?.find(r => r.functionalRole === "Утверждено") || approver?.representatives?.[0];
-        if (rep) {
-            document.getElementById("authorRepSurname").value = rep.surname || "";
-            document.getElementById("authorRepName").value = rep.name || "";
-            document.getElementById("authorRepPatronymic").value = rep.patronymic || "";
-            document.getElementById("authorRepPosition").value = rep.position || "";
-            document.getElementById("authorRepEmail").value = rep.email || "";
+            const rep = approver?.representatives?.find(r => r.functionalRole === "Утверждено") || approver?.representatives?.[0];
+            if (rep) {
+                document.getElementById("authorRepSurname").value = rep.surname || "";
+                document.getElementById("authorRepName").value = rep.name || "";
+                document.getElementById("authorRepPatronymic").value = rep.patronymic || "";
+                document.getElementById("authorRepPosition").value = rep.position || "";
+                document.getElementById("authorRepEmail").value = rep.email || "";
+            }
         }
 
         // Agreed authors
@@ -1343,6 +1407,7 @@ function resetToBlank() {
     document.getElementById("docVersionNumber").value = "1";
 
     // Approver
+    toggleAuthorEntityType("Organization");
     document.getElementById("authorOrgFullName").value = "";
     document.getElementById("authorOrgShortName").value = "";
     document.getElementById("authorOrgInn").value = "";
@@ -1350,6 +1415,7 @@ function resetToBlank() {
     document.getElementById("authorOrgOgrn").value = "";
     document.getElementById("authorOrgNopriz").value = "Не требуется";
     document.getElementById("authorRegionCode").value = "77";
+    if (document.getElementById("authorPostIndex")) document.getElementById("authorPostIndex").value = "";
     document.getElementById("authorOktmoCode").value = "";
     document.getElementById("authorOktmoName").value = "";
     document.getElementById("authorAddressNote").value = "";
@@ -1657,8 +1723,12 @@ function addDeveloperCard(devData = null, canDelete = true) {
     const container = document.getElementById("developersContainer");
     if (!container) return null;
 
-    const org = devData?.organization || devData || {};
-    const regionCode = org.regionCode || "77";
+    const isPerson = devData?.type === "Person" || Boolean(devData?.person);
+    const p = devData?.person || {};
+    const org = devData?.organization || (!isPerson ? (devData || {}) : {});
+    const addrSrc = isPerson ? p : org;
+    const regionCode = addrSrc.regionCode || "77";
+    const postIndex = addrSrc.postIndex || (addrSrc.note?.match(/\b(\d{6})\b/)?.[1] || "");
 
     const card = document.createElement("div");
     card.className = "dynamic-card developer-card";
@@ -1669,7 +1739,7 @@ function addDeveloperCard(devData = null, canDelete = true) {
                 <span>Застройщик <span class="card-item-num"></span></span>
             </div>
             <div class="dynamic-card-actions">
-                <button type="button" class="btn btn-outline btn-xs btn-copy-author-dev" title="Скопировать реквизиты утверждающей организации из Раздела 1">
+                <button type="button" class="btn btn-outline btn-xs btn-copy-author-dev" title="Скопировать реквизиты утверждающего лица из Раздела 1">
                     <i class="fa-solid fa-file-import"></i> Из реквизитов
                 </button>
                 ${canDelete ? `
@@ -1679,7 +1749,14 @@ function addDeveloperCard(devData = null, canDelete = true) {
             </div>
         </div>
         <div class="dynamic-card-body">
-            <div class="grid-2">
+            <div class="form-group mb-3">
+                <label>Тип застройщика <span class="req">*</span></label>
+                <select class="form-control dev-entity-type">
+                    <option value="Organization"${!isPerson ? " selected" : ""}>Организация</option>
+                    <option value="Person"${isPerson ? " selected" : ""}>ИП / частное лицо</option>
+                </select>
+            </div>
+            <div class="grid-2 dev-org-fields" style="display:${isPerson ? "none" : "grid"};">
                 <div class="form-group">
                     <label>Полное наименование организации <span class="req">*</span></label>
                     <input type="text" class="form-control dev-org-fullname" placeholder='ООО "Застройщик"' value="${escapeHtml(org.fullName || '')}" required>
@@ -1700,13 +1777,33 @@ function addDeveloperCard(devData = null, canDelete = true) {
                     <label>ОГРН <span class="req">*</span></label>
                     <input type="text" class="form-control dev-org-ogrn" placeholder="13 или 15 цифр" maxlength="15" value="${escapeHtml(org.ogrn || '')}" required>
                 </div>
+            </div>
+            <div class="grid-3 dev-person-fields" style="display:${isPerson ? "grid" : "none"};">
+                <div class="form-group">
+                    <label>Фамилия <span class="req">*</span></label>
+                    <input type="text" class="form-control dev-person-surname" placeholder="Иванов" value="${escapeHtml(p.surname || '')}">
+                </div>
+                <div class="form-group">
+                    <label>Имя <span class="req">*</span></label>
+                    <input type="text" class="form-control dev-person-name" placeholder="Иван" value="${escapeHtml(p.name || '')}">
+                </div>
+                <div class="form-group">
+                    <label>Отчество</label>
+                    <input type="text" class="form-control dev-person-patronymic" placeholder="Иванович" value="${escapeHtml(p.patronymic || '')}">
+                </div>
+            </div>
+            <div class="grid-2 mt-2">
                 <div class="form-group">
                     <label>Email</label>
-                    <input type="email" class="form-control dev-org-email" placeholder="developer@example.com" value="${escapeHtml(org.email || '')}">
+                    <input type="email" class="form-control dev-org-email" placeholder="developer@example.com" value="${escapeHtml(addrSrc.email || '')}">
+                </div>
+                <div class="form-group dev-person-only" style="display:${isPerson ? "block" : "none"};">
+                    <label>Почтовый индекс <span class="req">*</span></label>
+                    <input type="text" class="form-control dev-person-postindex" placeholder="6 цифр (например 644000)" maxlength="6" value="${escapeHtml(postIndex)}">
                 </div>
             </div>
 
-            <h4 class="mt-3 mb-2"><i class="fa-solid fa-map-location-dot"></i> Адрес организации</h4>
+            <h4 class="mt-3 mb-2 dev-address-header"><i class="fa-solid fa-map-location-dot"></i> ${isPerson ? "Почтовый адрес" : "Адрес организации"}</h4>
             <div class="grid-3">
                 <div class="form-group">
                     <label>Субъект РФ <span class="req">*</span></label>
@@ -1716,30 +1813,50 @@ function addDeveloperCard(devData = null, canDelete = true) {
                 </div>
                 <div class="form-group">
                     <label>Код ОКТМО <span class="req">*</span></label>
-                    <input type="text" class="form-control dev-org-oktmo-code" placeholder="8 или 11 цифр" value="${escapeHtml(org.oktmoCode || '')}" required>
+                    <input type="text" class="form-control dev-org-oktmo-code" placeholder="8 или 11 цифр" value="${escapeHtml(addrSrc.oktmoCode || '')}" required>
                 </div>
                 <div class="form-group">
                     <label>Муниципальное образование по ОКТМО <span class="req">*</span></label>
-                    <input type="text" class="form-control dev-org-oktmo-name" placeholder="муниципальный округ Тверской" value="${escapeHtml(org.oktmoName || '')}" required>
+                    <input type="text" class="form-control dev-org-oktmo-name" placeholder="муниципальный округ Тверской" value="${escapeHtml(addrSrc.oktmoName || '')}" required>
                 </div>
                 <div class="form-group col-span-3">
                     <label>Адрес (местонахождение) <span class="req">*</span></label>
-                    <input type="text" class="form-control dev-org-address" placeholder="125009, г. Москва, ул. Примерная, д. 10" value="${escapeHtml(org.note || '')}" required>
+                    <input type="text" class="form-control dev-org-address" placeholder="125009, г. Москва, ул. Примерная, д. 10" value="${escapeHtml(addrSrc.note || '')}" required>
                 </div>
             </div>
         </div>
     `;
 
-    if (org.fullName) card.querySelector(".dev-org-fullname").value = org.fullName;
-    if (org.abbreviatedName) card.querySelector(".dev-org-shortname").value = org.abbreviatedName;
-    if (org.inn) card.querySelector(".dev-org-inn").value = org.inn;
-    if (org.kpp) card.querySelector(".dev-org-kpp").value = org.kpp;
-    if (org.ogrn) card.querySelector(".dev-org-ogrn").value = org.ogrn;
-    if (org.email) card.querySelector(".dev-org-email").value = org.email;
-    if (org.regionCode) card.querySelector(".dev-org-region").value = org.regionCode;
-    if (org.oktmoCode) card.querySelector(".dev-org-oktmo-code").value = org.oktmoCode;
-    if (org.oktmoName) card.querySelector(".dev-org-oktmo-name").value = org.oktmoName;
-    if (org.note) card.querySelector(".dev-org-address").value = org.note;
+    const applyDevTypeUi = (typeVal) => {
+        const personMode = typeVal === "Person";
+        card.querySelector(".dev-org-fields").style.display = personMode ? "none" : "grid";
+        card.querySelector(".dev-person-fields").style.display = personMode ? "grid" : "none";
+        card.querySelector(".dev-person-only").style.display = personMode ? "block" : "none";
+        const hdr = card.querySelector(".dev-address-header");
+        if (hdr) hdr.innerHTML = `<i class="fa-solid fa-map-location-dot"></i> ${personMode ? "Почтовый адрес" : "Адрес организации"}`;
+    };
+    card.querySelector(".dev-entity-type")?.addEventListener("change", (e) => {
+        applyDevTypeUi(e.target.value);
+        triggerAutoSaveAndValidate();
+    });
+
+    if (!isPerson) {
+        if (org.fullName) card.querySelector(".dev-org-fullname").value = org.fullName;
+        if (org.abbreviatedName) card.querySelector(".dev-org-shortname").value = org.abbreviatedName;
+        if (org.inn) card.querySelector(".dev-org-inn").value = org.inn;
+        if (org.kpp) card.querySelector(".dev-org-kpp").value = org.kpp;
+        if (org.ogrn) card.querySelector(".dev-org-ogrn").value = org.ogrn;
+    } else {
+        if (p.surname) card.querySelector(".dev-person-surname").value = p.surname;
+        if (p.name) card.querySelector(".dev-person-name").value = p.name;
+        if (p.patronymic) card.querySelector(".dev-person-patronymic").value = p.patronymic;
+        if (postIndex) card.querySelector(".dev-person-postindex").value = postIndex;
+    }
+    if (addrSrc.email) card.querySelector(".dev-org-email").value = addrSrc.email;
+    if (addrSrc.regionCode) card.querySelector(".dev-org-region").value = addrSrc.regionCode;
+    if (addrSrc.oktmoCode) card.querySelector(".dev-org-oktmo-code").value = addrSrc.oktmoCode;
+    if (addrSrc.oktmoName) card.querySelector(".dev-org-oktmo-name").value = addrSrc.oktmoName;
+    if (addrSrc.note) card.querySelector(".dev-org-address").value = addrSrc.note;
 
     card.querySelector(".btn-copy-author-dev")?.addEventListener("click", () => {
         const author = getAuthorRequisites();
@@ -2635,8 +2752,42 @@ function validateLocally(data) {
         let approvedCount = 0;
 
         authors.forEach((author, idx) => {
-            const org = author.organization || {};
             const prefix = authors.length > 1 ? `Автор №${idx + 1}` : "Автор документа";
+            if (author.type === "IndividualEntrepreneur" || author.individualEntrepreneur) {
+                const ip = author.individualEntrepreneur || author;
+                const sec = `Раздел 1 (${prefix}, ИП)`;
+                if (!(ip.surname || "").trim()) errs.push(`${sec}: Не указана фамилия ИП`);
+                if (!(ip.name || "").trim()) errs.push(`${sec}: Не указано имя ИП`);
+                const ogrnip = (ip.ogrnip || "").trim();
+                if (!ogrnip) {
+                    errs.push(`${sec}: Не указан ОГРНИП`);
+                } else if (!/^\d{15}$/.test(ogrnip)) {
+                    errs.push(`${sec}: ОГРНИП должен содержать ровно 15 цифр`);
+                }
+                const inn = (ip.inn || "").trim();
+                if (inn && !/^\d{12}$/.test(inn)) {
+                    errs.push(`${sec}: ИНН индивидуального предпринимателя должен содержать 12 цифр`);
+                }
+                const nopriz = (ip.noprizNumber || "").trim();
+                if (!nopriz) {
+                    errs.push(`${sec}: Не указан реестровый номер НОПРИЗ (или «Не требуется»)`);
+                } else if (!/^(?:(?:П|И)-\d{3}-\d{12}-\d{4}|Не требуется)$/.test(nopriz)) {
+                    errs.push(`${sec}: Реестровый номер НОПРИЗ должен быть вида И-018-000000000000-0000 или «Не требуется»`);
+                }
+                if (!(ip.regionCode || "").trim()) errs.push(`${sec}: Не указан субъект РФ (код региона)`);
+                const postIdx = (ip.postIndex || "").trim() || (ip.note?.match(/\b(\d{6})\b/)?.[1] || "");
+                if (!/^\d{6}$/.test(postIdx)) errs.push(`${sec}: Не указан почтовый индекс (6 цифр)`);
+                const oktmoCode = (ip.oktmoCode || "").trim();
+                if (!oktmoCode) errs.push(`${sec}: Не указан код ОКТМО`);
+                else if (!/^\d{8}$|^\d{11}$/.test(oktmoCode)) errs.push(`${sec}: Код ОКТМО должен содержать 8 или 11 цифр`);
+                if (!(ip.oktmoName || "").trim()) errs.push(`${sec}: Не указано муниципальное образование по ОКТМО`);
+                if (!(ip.note || "").trim()) errs.push(`${sec}: Не указан адрес (местонахождение)`);
+                if ((ip.functionalRole || "Утверждено") === "Утверждено") {
+                    approvedCount++;
+                }
+                return;
+            }
+            const org = author.organization || {};
             validateOrgRequisites(org, `Раздел 1 (${prefix})`, { requireNopriz: true });
 
             const reps = author.representatives || [];
@@ -2670,8 +2821,23 @@ function validateLocally(data) {
     }
 
     devs.forEach((d, idx) => {
-        const org = d.organization || d;
         const prefix = devs.length > 1 ? `Застройщик №${idx + 1}` : "Застройщик";
+        if (d.type === "Person" || d.person) {
+            const p = d.person || d;
+            const sec = `Раздел 4 (${prefix}, физ. лицо)`;
+            if (!(p.surname || "").trim()) errs.push(`${sec}: Не указана фамилия`);
+            if (!(p.name || "").trim()) errs.push(`${sec}: Не указано имя`);
+            if (!(p.regionCode || "").trim()) errs.push(`${sec}: Не указан субъект РФ (код региона)`);
+            const postIdx = (p.postIndex || "").trim() || (p.note?.match(/\b(\d{6})\b/)?.[1] || "");
+            if (!/^\d{6}$/.test(postIdx)) errs.push(`${sec}: Не указан почтовый индекс (6 цифр)`);
+            const oktmoCode = (p.oktmoCode || "").trim();
+            if (!oktmoCode) errs.push(`${sec}: Не указан код ОКТМО`);
+            else if (!/^\d{8}$|^\d{11}$/.test(oktmoCode)) errs.push(`${sec}: Код ОКТМО должен содержать 8 или 11 цифр`);
+            if (!(p.oktmoName || "").trim()) errs.push(`${sec}: Не указано муниципальное образование по ОКТМО`);
+            if (!(p.note || "").trim()) errs.push(`${sec}: Не указан почтовый адрес`);
+            return;
+        }
+        const org = d.organization || d;
         validateOrgRequisites(org, `Раздел 4 (${prefix})`);
     });
 
@@ -2908,18 +3074,40 @@ function resolveErrorTarget(errText) {
 
     // Раздел 1 / Requisites
     if (/раздел 1\b|requisites/i.test(txt)) {
+        const authorIdxM = txt.match(/Автор №(\d+)/i);
+        const authorIdx = authorIdxM ? parseInt(authorIdxM[1], 10) : 1;
+        if (authorIdx >= 2) {
+            const cardIdx = authorIdx - 2;
+            const agreedField = (cls) => ({ tabId: "tab-requisites", selector: `#agreedAuthorsContainer .agreed-author-card ${cls}`, index: cardIdx, fallback: "#agreedAuthorsContainer" });
+            if (/инн/i.test(low)) return agreedField(".agreed-org-inn");
+            if (/огрн/i.test(low)) return agreedField(".agreed-org-ogrn");
+            if (/кпп/i.test(low)) return agreedField(".agreed-org-kpp");
+            if (/ноприз/i.test(low)) return agreedField(".agreed-org-nopriz");
+            if (/муниципальное образование/i.test(low)) return agreedField(".agreed-org-oktmo-name");
+            if (/октмо/i.test(low)) return agreedField(".agreed-org-oktmo-code");
+            if (/адрес/i.test(low)) return agreedField(".agreed-org-address");
+            if (/регион|субъект/i.test(low)) return agreedField(".agreed-org-region");
+            if (/наименование/i.test(low)) return agreedField(".agreed-org-fullname");
+            if (/фамилия/i.test(low)) return agreedField(".agreed-rep-surname");
+            if (/имя/i.test(low)) return agreedField(".agreed-rep-name");
+            if (/должность/i.test(low)) return agreedField(".agreed-rep-position");
+            return { tabId: "tab-requisites", selector: "#agreedAuthorsContainer .agreed-author-card", index: cardIdx, fallback: "#agreedAuthorsContainer" };
+        }
+        if (/почтовый индекс/i.test(low)) return { tabId: "tab-requisites", selector: "#authorPostIndex" };
+        if (/ноприз/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgNopriz" };
         if (/дата/i.test(low)) return { tabId: "tab-requisites", selector: "#reqDate" };
         if (/номер/i.test(low)) return { tabId: "tab-requisites", selector: "#reqNumber" };
         if (/инн/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgInn" };
         if (/огрн/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgOgrn" };
         if (/кпп/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgKpp" };
-        if (/ноприз/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgNopriz" };
         if (/муниципальное образование/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOktmoName" };
         if (/октмо/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOktmoCode" };
         if (/адрес/i.test(low)) return { tabId: "tab-requisites", selector: "#authorAddressNote" };
         if (/регион|субъект/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRegionCode" };
         if (/наименование/i.test(low)) return { tabId: "tab-requisites", selector: "#authorOrgFullName" };
-        if (/фамилия|имя|должность|утверждено|представитель/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRepSurname" };
+        if (/должность/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRepPosition" };
+        if (/имя/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRepName" };
+        if (/фамилия|утверждено|представитель/i.test(low)) return { tabId: "tab-requisites", selector: "#authorRepSurname" };
         return { tabId: "tab-requisites", selector: "#tab-requisites .card" };
     }
 
@@ -2928,24 +3116,47 @@ function resolveErrorTarget(errText) {
         const idxM = txt.match(/№(\d+)/);
         const cardIdx = idxM ? Math.max(0, parseInt(idxM[1], 10) - 1) : 0;
         if (/застройщик|developer/i.test(low)) {
-            return { tabId: "tab-actors", selector: "#developersContainer .actor-card", index: cardIdx, fallback: "#developersContainer" };
+            const devField = (cls) => ({ tabId: "tab-actors", selector: `#developersContainer .developer-card ${cls}`, index: cardIdx, fallback: "#developersContainer" });
+            if (/почтовый индекс/i.test(low)) return devField(".dev-person-postindex");
+            if (/фамилия/i.test(low)) return devField(".dev-person-surname");
+            if (/имя/i.test(low)) return devField(".dev-person-name");
+            if (/инн/i.test(low)) return devField(".dev-org-inn");
+            if (/кпп/i.test(low)) return devField(".dev-org-kpp");
+            if (/огрн/i.test(low)) return devField(".dev-org-ogrn");
+            if (/муниципальное образование/i.test(low)) return devField(".dev-org-oktmo-name");
+            if (/октмо/i.test(low)) return devField(".dev-org-oktmo-code");
+            if (/регион|субъект/i.test(low)) return devField(".dev-org-region");
+            if (/адрес/i.test(low)) return devField(".dev-org-address");
+            if (/наименование/i.test(low)) return devField(".dev-org-fullname");
+            return { tabId: "tab-actors", selector: "#developersContainer .developer-card", index: cardIdx, fallback: "#developersContainer" };
         }
         if (/технический заказчик|technicalcustomer/i.test(low)) {
-            return { tabId: "tab-actors", selector: "#techCustomersContainer .actor-card", index: cardIdx, fallback: "#techCustomersContainer" };
+            const tcField = (cls) => ({ tabId: "tab-actors", selector: `#techCustomersContainer .tech-customer-card ${cls}`, index: cardIdx, fallback: "#techCustomersContainer" });
+            if (/инн/i.test(low)) return tcField(".tc-org-inn");
+            if (/кпп/i.test(low)) return tcField(".tc-org-kpp");
+            if (/огрн/i.test(low)) return tcField(".tc-org-ogrn");
+            if (/ноприз/i.test(low)) return tcField(".tc-org-nopriz");
+            if (/муниципальное образование/i.test(low)) return tcField(".tc-org-oktmo-name");
+            if (/октмо/i.test(low)) return tcField(".tc-org-oktmo-code");
+            if (/регион|субъект/i.test(low)) return tcField(".tc-org-region");
+            if (/адрес/i.test(low)) return tcField(".tc-org-address");
+            if (/наименование/i.test(low)) return tcField(".tc-org-fullname");
+            return { tabId: "tab-actors", selector: "#techCustomersContainer .tech-customer-card", index: cardIdx, fallback: "#techCustomersContainer" };
         }
-        if (/pdf-файл договора|crc32/i.test(low)) {
-            return { tabId: "tab-actors", selector: "#researchersContainer .btn-attach-contract-file", index: cardIdx, fallback: "#researchersContainer" };
-        }
-        if (/номер договора/i.test(low)) {
-            return { tabId: "tab-actors", selector: "#researchersContainer .res-contract-num", index: cardIdx, fallback: "#researchersContainer" };
-        }
-        if (/дата договора/i.test(low)) {
-            return { tabId: "tab-actors", selector: "#researchersContainer .res-contract-date", index: cardIdx, fallback: "#researchersContainer" };
-        }
-        if (/ноприз/i.test(low)) {
-            return { tabId: "tab-actors", selector: "#researchersContainer .res-org-nopriz", index: cardIdx, fallback: "#researchersContainer" };
-        }
-        return { tabId: "tab-actors", selector: "#researchersContainer .actor-card", index: cardIdx, fallback: "#researchersContainer" };
+        const resField = (cls) => ({ tabId: "tab-actors", selector: `#researchersContainer .researcher-card ${cls}`, index: cardIdx, fallback: "#researchersContainer" });
+        if (/pdf-файл договора|crc32/i.test(low)) return resField(".btn-attach-contract-file");
+        if (/номер договора/i.test(low)) return resField(".res-contract-num");
+        if (/дата договора/i.test(low)) return resField(".res-contract-date");
+        if (/ноприз/i.test(low)) return resField(".res-org-nopriz");
+        if (/инн/i.test(low)) return resField(".res-org-inn");
+        if (/кпп/i.test(low)) return resField(".res-org-kpp");
+        if (/огрн/i.test(low)) return resField(".res-org-ogrn");
+        if (/муниципальное образование/i.test(low)) return resField(".res-org-oktmo-name");
+        if (/октмо/i.test(low)) return resField(".res-org-oktmo-code");
+        if (/регион|субъект/i.test(low)) return resField(".res-org-region");
+        if (/адрес/i.test(low)) return resField(".res-org-address");
+        if (/наименование/i.test(low)) return resField(".res-org-fullname");
+        return { tabId: "tab-actors", selector: "#researchersContainer .researcher-card", index: cardIdx, fallback: "#researchersContainer" };
     }
 
     // Раздел 3 / Основания и сроки
@@ -2971,8 +3182,10 @@ function resolveErrorTarget(errText) {
     // Раздел 2 / Сведения об объекте
     if (/раздел 2\b|объект|objectinfo/i.test(txt)) {
         if (/наименование/i.test(low)) return { tabId: "tab-object", selector: "#objName" };
+        if (/муниципальное образование/i.test(low)) return { tabId: "tab-object", selector: "#objOktmoName" };
+        if (/октмо/i.test(low)) return { tabId: "tab-object", selector: "#objOktmoCode" };
+        if (/регион|субъект/i.test(low)) return { tabId: "tab-object", selector: "#objRegionCode" };
         if (/адрес|местоположен/i.test(low)) return { tabId: "tab-object", selector: "#objAddressNote" };
-        if (/регион/i.test(low)) return { tabId: "tab-object", selector: "#objRegionCode" };
         if (/протяженность/i.test(low)) return { tabId: "tab-object", selector: "#linearLength" };
         if (/классификатор|назначение/i.test(low)) return { tabId: "tab-object", selector: "#objFunctionsClass" };
         return { tabId: "tab-object", selector: "#objName" };
@@ -3533,7 +3746,11 @@ function showToast(message, type = "info") {
  * Extracts author (утверждающая организация / лицо) requisites from Tab 1.
  */
 function getAuthorRequisites() {
+    const entityType = document.getElementById("authorEntityType")?.value || "Organization";
+    const note = document.getElementById("authorAddressNote")?.value.trim() || "";
+    const postIndex = document.getElementById("authorPostIndex")?.value.trim() || (note.match(/\b(\d{6})\b/)?.[1] || "");
     return {
+        entityType,
         fullName: document.getElementById("authorOrgFullName")?.value.trim() || "",
         abbreviatedName: document.getElementById("authorOrgShortName")?.value.trim() || "",
         inn: document.getElementById("authorOrgInn")?.value.trim() || "",
@@ -3541,9 +3758,13 @@ function getAuthorRequisites() {
         ogrn: document.getElementById("authorOrgOgrn")?.value.trim() || "",
         noprizNumber: document.getElementById("authorOrgNopriz")?.value.trim() || "Не требуется",
         regionCode: document.getElementById("authorRegionCode")?.value || "77",
+        postIndex,
         oktmoCode: document.getElementById("authorOktmoCode")?.value.trim() || "45382000",
         oktmoName: document.getElementById("authorOktmoName")?.value.trim() || "муниципальный округ Тверской",
-        note: document.getElementById("authorAddressNote")?.value.trim() || "",
+        note,
+        surname: document.getElementById("authorRepSurname")?.value.trim() || "",
+        name: document.getElementById("authorRepName")?.value.trim() || "",
+        patronymic: document.getElementById("authorRepPatronymic")?.value.trim() || "",
         email: document.getElementById("authorRepEmail")?.value.trim() || ""
     };
 }
@@ -3587,11 +3808,27 @@ function getAgreedAuthorsList() {
 function fillOrgIntoCard(card, data, type) {
     if (!card || !data) return;
     if (type === "developer") {
-        if (data.fullName !== undefined) card.querySelector(".dev-org-fullname").value = data.fullName;
-        if (data.abbreviatedName !== undefined) card.querySelector(".dev-org-shortname").value = data.abbreviatedName;
-        if (data.inn !== undefined) card.querySelector(".dev-org-inn").value = data.inn;
-        if (data.kpp !== undefined) card.querySelector(".dev-org-kpp").value = data.kpp;
-        if (data.ogrn !== undefined) card.querySelector(".dev-org-ogrn").value = data.ogrn;
+        const typeSel = card.querySelector(".dev-entity-type");
+        if (data.entityType === "IndividualEntrepreneur" || data.entityType === "Person") {
+            if (typeSel && typeSel.value !== "Person") {
+                typeSel.value = "Person";
+                typeSel.dispatchEvent(new Event("change"));
+            }
+            if (data.surname !== undefined) card.querySelector(".dev-person-surname").value = data.surname;
+            if (data.name !== undefined) card.querySelector(".dev-person-name").value = data.name;
+            if (data.patronymic !== undefined) card.querySelector(".dev-person-patronymic").value = data.patronymic;
+            if (data.postIndex !== undefined) card.querySelector(".dev-person-postindex").value = data.postIndex;
+        } else {
+            if (typeSel && typeSel.value !== "Organization") {
+                typeSel.value = "Organization";
+                typeSel.dispatchEvent(new Event("change"));
+            }
+            if (data.fullName !== undefined) card.querySelector(".dev-org-fullname").value = data.fullName;
+            if (data.abbreviatedName !== undefined) card.querySelector(".dev-org-shortname").value = data.abbreviatedName;
+            if (data.inn !== undefined) card.querySelector(".dev-org-inn").value = data.inn;
+            if (data.kpp !== undefined) card.querySelector(".dev-org-kpp").value = data.kpp;
+            if (data.ogrn !== undefined) card.querySelector(".dev-org-ogrn").value = data.ogrn;
+        }
         if (data.email !== undefined) card.querySelector(".dev-org-email").value = data.email;
         if (data.regionCode !== undefined) card.querySelector(".dev-org-region").value = data.regionCode;
         if (data.oktmoCode !== undefined) card.querySelector(".dev-org-oktmo-code").value = data.oktmoCode;
@@ -4035,7 +4272,40 @@ function initAiSettingsModal() {
     });
 }
 
+function toggleAuthorEntityType(val) {
+    const sel = document.getElementById("authorEntityType");
+    if (sel && val) sel.value = val;
+    const isIp = (sel?.value || val) === "IndividualEntrepreneur";
+
+    document.querySelectorAll(".author-org-only").forEach(el => {
+        el.style.display = isIp ? "none" : "";
+    });
+    document.querySelectorAll(".author-ip-only").forEach(el => {
+        el.style.display = isIp ? "" : "none";
+    });
+    const innLabel = document.getElementById("authorOrgInnLabel");
+    if (innLabel) innLabel.innerHTML = isIp ? "ИНН (12 цифр)" : 'ИНН <span class="req">*</span>';
+    const innInput = document.getElementById("authorOrgInn");
+    if (innInput) innInput.placeholder = isIp ? "12 цифр (необязательно)" : "10 или 12 цифр";
+
+    const ogrnLabel = document.getElementById("authorOrgOgrnLabel");
+    if (ogrnLabel) ogrnLabel.innerHTML = isIp ? 'ОГРНИП <span class="req">*</span>' : 'ОГРН <span class="req">*</span>';
+    const ogrnInput = document.getElementById("authorOrgOgrn");
+    if (ogrnInput) ogrnInput.placeholder = isIp ? "15 цифр" : "13 или 15 цифр";
+
+    const addrHdr = document.getElementById("authorAddressHeader");
+    if (addrHdr) addrHdr.innerHTML = `<i class="fa-solid fa-map-location-dot"></i> ${isIp ? "Почтовый адрес ИП" : "Адрес организации"}`;
+
+    const repHdr = document.getElementById("authorRepHeader");
+    if (repHdr) repHdr.innerHTML = `<i class="fa-solid fa-user-check"></i> ${isIp ? "ФИО индивидуального предпринимателя" : "Представитель (подписант)"}`;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("authorEntityType")?.addEventListener("change", (e) => {
+        toggleAuthorEntityType(e.target.value);
+        triggerAutoSaveAndValidate();
+    });
+    toggleAuthorEntityType(document.getElementById("authorEntityType")?.value || "Organization");
     initAiSettingsModal();
     initEgrulButtons();
 });

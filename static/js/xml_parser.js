@@ -215,6 +215,26 @@
             if (authorsEl) {
                 const authorsList = [];
                 authorsEl.querySelectorAll(":scope > Author").forEach(authorEl => {
+                    const ipNode = authorEl.querySelector(":scope > IndividualEntrepreneur");
+                    if (ipNode) {
+                        const rpa = ipNode.querySelector(":scope > PostAddress > RussianPostAddress") || ipNode.querySelector(":scope > PostAddress");
+                        const addr = parseRussianAddress(rpa);
+                        authorsList.push({
+                            type: "IndividualEntrepreneur",
+                            individualEntrepreneur: {
+                                functionalRole: ipNode.getAttribute("FunctionalRole") || "Утверждено",
+                                noprizNumber: ipNode.getAttribute("NOPRIZNumber") || "Не требуется",
+                                surname: getText(ipNode, "Surname"),
+                                name: getText(ipNode, "Name"),
+                                patronymic: getText(ipNode, "Patronymic"),
+                                ogrnip: getText(ipNode, "OGRNIP"),
+                                inn: getText(ipNode, "INN"),
+                                email: getText(ipNode, "Email"),
+                                ...addr
+                            }
+                        });
+                        return;
+                    }
                     const orgNode = authorEl.querySelector(":scope > Organization");
                     const authorItem = {
                         type: "Organization",
@@ -400,9 +420,25 @@
             // Developers / TechnicalCustomers
             const devList = [];
             content.querySelectorAll(":scope > Developer").forEach(devNode => {
+                const personNode = devNode.querySelector(":scope > Person");
+                if (personNode) {
+                    const rpa = personNode.querySelector(":scope > PostAddress > RussianPostAddress") || personNode.querySelector(":scope > PostAddress");
+                    const addr = parseRussianAddress(rpa);
+                    devList.push({
+                        type: "Person",
+                        person: {
+                            surname: getText(personNode, "Surname"),
+                            name: getText(personNode, "Name"),
+                            patronymic: getText(personNode, "Patronymic"),
+                            email: getText(personNode, "Email"),
+                            ...addr
+                        }
+                    });
+                    return;
+                }
                 const orgNode = devNode.querySelector(":scope > Organization");
                 if (orgNode) {
-                    devList.push({ organization: parseOrganization(orgNode) });
+                    devList.push({ type: "Organization", organization: parseOrganization(orgNode) });
                 }
             });
             data.developers = devList;

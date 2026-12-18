@@ -31,16 +31,20 @@ except ImportError:
 from presets import get_preset, PRESET_AREAL, PRESET_LINEAR
 from dictionaries import DICTIONARIES
 
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 if HAS_FLASK:
-    app = Flask(__name__, template_folder="templates" if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")) else ".")
+    _tpl_dir = os.path.join(BASE_DIR, "templates")
+    app = Flask(
+        __name__,
+        template_folder=_tpl_dir if os.path.exists(_tpl_dir) else BASE_DIR,
+        static_folder=os.path.join(BASE_DIR, "static"),
+    )
     app.config['JSON_AS_ASCII'] = False
 else:
     class _DummyApp:
         def route(self, *args, **kwargs):
             return lambda fn: fn
     app = _DummyApp()
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(BASE_DIR, "исходники", "EngineeringSurveysTask-01-00.xsd")
 if not os.path.exists(SCHEMA_PATH):
     SCHEMA_PATH = os.path.join(BASE_DIR, "EngineeringSurveysTask-01-00", "EngineeringSurveysTask-01-00.xsd")
@@ -838,10 +842,76 @@ def _run_stdlib_server(host="127.0.0.1", port=5000):
     ThreadingHTTPServer((host, port), handler).serve_forever()
 
 
-if __name__ == "__main__":
-    port = int(os.environ.get("TZ_PORT") or "5000")
+def _find_free_port(preferred=5000):
+    import socket
+    for p in (preferred, 0):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("127.0.0.1", p))
+                return s.getsockname()[1]
+        except OSError:
+            continue
+    return preferred
+
+
+def _run_frozen_desktop():
+    import threading
+    import webbrowser
+    port = int(os.environ.get("TZ_PORT") or _find_free_port(5000))
+    url = f"http://127.0.0.1:{port}"
+
     if HAS_FLASK:
-        print(f"Starting Engineering Surveys Task Web Application on http://127.0.0.1:{port} ...")
-        app.run(host="127.0.0.1", port=port, debug=False)
+        from werkzeug.serving import make_server
+        srv = make_server("127.0.0.1", port, app, threaded=True)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        stop_srv = srv.shutdown
     else:
-        _run_stdlib_server("127.0.0.1", port)
+        t = threading.Thread(target=_run_stdlib_server, args=("127.0.0.1", port), daemon=True)
+        t.start()
+        stop_srv = lambda: None
+
+    threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+        root.title("ТЗ Минстрой (XML)")
+        root.geometry("390x155")
+        root.resizable(False, False)
+
+        tk.Label(root, text="Редактор ТЗ на инженерные изыскания", font=("Segoe UI", 10, "bold")).pack(pady=(14, 4))
+        tk.Label(root, text=f"Сервер запущен: {url}", font=("Segoe UI", 9), fg="#1e40af").pack(pady=(0, 12))
+
+        btn_frame = tk.Frame(root)
+        btn_frame.pack()
+        tk.Button(btn_frame, text="Открыть в браузере", width=18, command=lambda: webbrowser.open(url)).pack(side="left", padx=6)
+
+        def on_exit():
+            try:
+                stop_srv()
+            except Exception:
+                pass
+            root.destroy()
+
+        tk.Button(btn_frame, text="Остановить и выйти", width=18, command=on_exit).pack(side="left", padx=6)
+        root.protocol("WM_DELETE_WINDOW", on_exit)
+        root.mainloop()
+    except Exception:
+        t.join()
+
+
+if __name__ == "__main__":
+    if getattr(sys, "frozen", False):
+        _run_frozen_desktop()
+    else:
+        import threading
+        import webbrowser
+        port = int(os.environ.get("TZ_PORT") or _find_free_port(5000))
+        if os.environ.get("TZ_OPEN_BROWSER") == "1":
+            threading.Timer(0.6, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+        if HAS_FLASK:
+            print(f"Starting Engineering Surveys Task Web Application on http://127.0.0.1:{port} ...")
+            app.run(host="127.0.0.1", port=port, debug=False)
+        else:
+            _run_stdlib_server("127.0.0.1", port)

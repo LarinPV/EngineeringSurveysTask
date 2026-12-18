@@ -218,6 +218,28 @@ def parse_xml(xml_content_or_path):
         if authors_el is not None:
             authors_list = []
             for author_el in authors_el.findall("Author"):
+                ip_node = author_el.find("IndividualEntrepreneur")
+                if ip_node is not None:
+                    rpa = ip_node.find("PostAddress/RussianPostAddress")
+                    if rpa is None:
+                        rpa = ip_node.find("PostAddress")
+                    addr = parse_russian_address(rpa) if rpa is not None else {}
+                    ip_obj = {
+                        "functionalRole": ip_node.get("FunctionalRole", "Утверждено"),
+                        "noprizNumber": ip_node.get("NOPRIZNumber", "Не требуется"),
+                        "surname": get_text(ip_node, "Surname"),
+                        "name": get_text(ip_node, "Name"),
+                        "patronymic": get_text(ip_node, "Patronymic"),
+                        "ogrnip": get_text(ip_node, "OGRNIP"),
+                        "inn": get_text(ip_node, "INN"),
+                        "email": get_text(ip_node, "Email"),
+                    }
+                    ip_obj.update(addr)
+                    authors_list.append({
+                        "type": "IndividualEntrepreneur",
+                        "individualEntrepreneur": ip_obj,
+                    })
+                    continue
                 org_node = author_el.find("Organization")
                 author_item = {
                     "type": "Organization",
@@ -383,8 +405,22 @@ def parse_xml(xml_content_or_path):
         # Developers / TechnicalCustomers
         dev_list = []
         for dev_node in content.findall("Developer"):
-            if dev_node.find("Organization") is not None:
-                dev_list.append({"organization": parse_organization(dev_node.find("Organization"))})
+            person_node = dev_node.find("Person")
+            if person_node is not None:
+                rpa = person_node.find("PostAddress/RussianPostAddress")
+                if rpa is None:
+                    rpa = person_node.find("PostAddress")
+                addr = parse_russian_address(rpa) if rpa is not None else {}
+                p_obj = {
+                    "surname": get_text(person_node, "Surname"),
+                    "name": get_text(person_node, "Name"),
+                    "patronymic": get_text(person_node, "Patronymic"),
+                    "email": get_text(person_node, "Email"),
+                }
+                p_obj.update(addr)
+                dev_list.append({"type": "Person", "person": p_obj})
+            elif dev_node.find("Organization") is not None:
+                dev_list.append({"type": "Organization", "organization": parse_organization(dev_node.find("Organization"))})
         data["developers"] = dev_list
         if dev_list:
             data["developer"] = dev_list[0]

@@ -37,6 +37,79 @@ function buildXmlRussianAddress(addr, indent = "                    ") {
            `${indent}</RussianAddress>`;
 }
 
+function extractPostIndexFromAddr(addr) {
+    const raw = (addr.postIndex || "").trim();
+    if (/^\d{6}$/.test(raw)) return raw;
+    const m = (addr.note || addr.addressNote || "").match(/\b(\d{6})\b/);
+    return m ? m[1] : "101000";
+}
+
+function buildXmlRussianPostAddress(addr, indent = "                    ") {
+    const region = addr.regionCode || "77";
+    const postIndex = extractPostIndexFromAddr(addr);
+    const oktmoCode = addr.oktmoCode || "45382000";
+    const oktmoName = addr.oktmoName || "муниципальный округ Тверской";
+    let xml = `${indent}<RussianPostAddress>\n` +
+              `${indent}    <RegionCode>${escapeXml(region)}</RegionCode>\n` +
+              `${indent}    <PostIndex>${escapeXml(postIndex)}</PostIndex>\n` +
+              `${indent}    <OKTMOCode>${escapeXml(oktmoCode)}</OKTMOCode>\n` +
+              `${indent}    <OKTMOName>${escapeXml(oktmoName)}</OKTMOName>\n`;
+    if (addr.note) {
+        xml += `${indent}    <Note>${escapeXml(addr.note)}</Note>\n`;
+    } else if (addr.city || addr.street || addr.building) {
+        if (addr.district) xml += `${indent}    <District>${escapeXml(addr.district)}</District>\n`;
+        if (addr.city) xml += `${indent}    <City>${escapeXml(addr.city)}</City>\n`;
+        if (addr.settlement) xml += `${indent}    <Settlement>${escapeXml(addr.settlement)}</Settlement>\n`;
+        if (addr.street) xml += `${indent}    <Street>${escapeXml(addr.street)}</Street>\n`;
+        if (addr.building) xml += `${indent}    <Building>${escapeXml(addr.building)}</Building>\n`;
+        if (addr.room) xml += `${indent}    <Room>${escapeXml(addr.room)}</Room>\n`;
+    } else {
+        xml += `${indent}    <Note>${escapeXml("Россия, регион " + region)}</Note>\n`;
+    }
+    xml += `${indent}</RussianPostAddress>`;
+    return xml;
+}
+
+function buildXmlIndividualEntrepreneur(ip, defaultRole = "Утверждено", indent = "                ") {
+    const role = ip.functionalRole || defaultRole;
+    const nopriz = ip.noprizNumber || "Не требуется";
+    let xml = `${indent}<IndividualEntrepreneur FunctionalRole="${escapeXml(role)}" NOPRIZNumber="${escapeXml(nopriz)}">\n` +
+              `${indent}    <Surname>${escapeXml(ip.surname || "Иванов")}</Surname>\n` +
+              `${indent}    <Name>${escapeXml(ip.name || "Иван")}</Name>\n`;
+    if (ip.patronymic) {
+        xml += `${indent}    <Patronymic>${escapeXml(ip.patronymic)}</Patronymic>\n`;
+    }
+    xml += `${indent}    <OGRNIP>${escapeXml(ip.ogrnip || "304770000000001")}</OGRNIP>\n`;
+    if (ip.inn) {
+        xml += `${indent}    <INN>${escapeXml(ip.inn)}</INN>\n`;
+    }
+    xml += `${indent}    <PostAddress>\n` +
+           buildXmlRussianPostAddress(ip, indent + "        ") + "\n" +
+           `${indent}    </PostAddress>\n`;
+    if (ip.email) {
+        xml += `${indent}    <Email>${escapeXml(ip.email)}</Email>\n`;
+    }
+    xml += `${indent}</IndividualEntrepreneur>`;
+    return xml;
+}
+
+function buildXmlPerson(p, indent = "            ") {
+    let xml = `${indent}<Person>\n` +
+              `${indent}    <Surname>${escapeXml(p.surname || "Иванов")}</Surname>\n` +
+              `${indent}    <Name>${escapeXml(p.name || "Иван")}</Name>\n`;
+    if (p.patronymic) {
+        xml += `${indent}    <Patronymic>${escapeXml(p.patronymic)}</Patronymic>\n`;
+    }
+    xml += `${indent}    <PostAddress>\n` +
+           buildXmlRussianPostAddress(p, indent + "        ") + "\n" +
+           `${indent}    </PostAddress>\n`;
+    if (p.email) {
+        xml += `${indent}    <Email>${escapeXml(p.email)}</Email>\n`;
+    }
+    xml += `${indent}</Person>`;
+    return xml;
+}
+
 function buildXmlOrganization(org, isNopriz = false, indent = "                ") {
     const noprizAttr = isNopriz ? ` NOPRIZNumber="${escapeXml(org.noprizNumber || 'Не требуется')}"` : "";
     const fullName = org.fullName || 'Общество с ограниченной ответственностью "Заказчик"';
@@ -188,31 +261,36 @@ function buildCanonicalXml(data) {
     }];
 
     authorsList.forEach((a, idx) => {
-        const authorOrg = a.organization || {};
         xml += `            <Author>\n`;
-        xml += buildXmlOrganization(authorOrg, true, "                ") + "\n";
-        xml += `                <Representatives>\n`;
-        const reps = a.representatives && a.representatives.length ? a.representatives : [{
-            functionalRole: idx === 0 ? "Утверждено" : "Согласовано",
-            surname: "Иванов",
-            name: "Иван",
-            position: "Руководитель"
-        }];
-        reps.forEach(rep => {
-            const role = rep.functionalRole || (idx === 0 ? "Утверждено" : "Согласовано");
-            xml += `                    <Representative FunctionalRole="${escapeXml(role)}">\n`;
-            xml += `                        <Surname>${escapeXml(rep.surname || 'Иванов')}</Surname>\n`;
-            xml += `                        <Name>${escapeXml(rep.name || 'Иван')}</Name>\n`;
-            if (rep.patronymic) {
-                xml += `                        <Patronymic>${escapeXml(rep.patronymic)}</Patronymic>\n`;
-            }
-            xml += `                        <Position>${escapeXml(rep.position || 'Руководитель')}</Position>\n`;
-            if (rep.email) {
-                xml += `                        <Email>${escapeXml(rep.email)}</Email>\n`;
-            }
-            xml += `                    </Representative>\n`;
-        });
-        xml += `                </Representatives>\n`;
+        if (a.type === "IndividualEntrepreneur" || a.individualEntrepreneur) {
+            const ip = a.individualEntrepreneur || a;
+            xml += buildXmlIndividualEntrepreneur(ip, idx === 0 ? "Утверждено" : "Согласовано", "                ") + "\n";
+        } else {
+            const authorOrg = a.organization || {};
+            xml += buildXmlOrganization(authorOrg, true, "                ") + "\n";
+            xml += `                <Representatives>\n`;
+            const reps = a.representatives && a.representatives.length ? a.representatives : [{
+                functionalRole: idx === 0 ? "Утверждено" : "Согласовано",
+                surname: "Иванов",
+                name: "Иван",
+                position: "Руководитель"
+            }];
+            reps.forEach(rep => {
+                const role = rep.functionalRole || (idx === 0 ? "Утверждено" : "Согласовано");
+                xml += `                    <Representative FunctionalRole="${escapeXml(role)}">\n`;
+                xml += `                        <Surname>${escapeXml(rep.surname || 'Иванов')}</Surname>\n`;
+                xml += `                        <Name>${escapeXml(rep.name || 'Иван')}</Name>\n`;
+                if (rep.patronymic) {
+                    xml += `                        <Patronymic>${escapeXml(rep.patronymic)}</Patronymic>\n`;
+                }
+                xml += `                        <Position>${escapeXml(rep.position || 'Руководитель')}</Position>\n`;
+                if (rep.email) {
+                    xml += `                        <Email>${escapeXml(rep.email)}</Email>\n`;
+                }
+                xml += `                    </Representative>\n`;
+            });
+            xml += `                </Representatives>\n`;
+        }
         xml += `            </Author>\n`;
     });
     xml += `        </Authors>\n`;
@@ -425,11 +503,20 @@ function buildCanonicalXml(data) {
 
     if (devs && devs.length) {
         devs.forEach(d => {
-            const org = d.organization || d;
-            if (org && org.fullName) {
-                xml += `        <Developer>\n`;
-                xml += buildXmlOrganization(org, false, "            ") + "\n";
-                xml += `        </Developer>\n`;
+            if (d.type === "Person" || d.person) {
+                const p = d.person || d;
+                if (p && (p.surname || p.name)) {
+                    xml += `        <Developer>\n`;
+                    xml += buildXmlPerson(p, "            ") + "\n";
+                    xml += `        </Developer>\n`;
+                }
+            } else {
+                const org = d.organization || d;
+                if (org && org.fullName) {
+                    xml += `        <Developer>\n`;
+                    xml += buildXmlOrganization(org, false, "            ") + "\n";
+                    xml += `        </Developer>\n`;
+                }
             }
         });
     }
