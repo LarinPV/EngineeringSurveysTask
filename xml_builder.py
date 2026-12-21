@@ -850,9 +850,24 @@ def generate_xml_element(data):
     # ControlQuality
     cq_el = ET.SubElement(reqs_el, "ControlQuality")
     build_text_block(cq_el, "InsideControlQuality", reqs_data.get("insideControlQuality", "осуществляется исполнителем инженерных изысканий"))
-    if reqs_data.get("outsideControlQuality"):
+    oc = reqs_data.get("outsideControl") or {}
+    oc_type = str(oc.get("type") or "").strip()
+    if oc_type in ("DeveloperControl", "TechnicalCustomerControl", "OutsideOrganizationControl"):
         out_el = ET.SubElement(cq_el, "OutsideControlQuality")
-        build_text_block(out_el, "Description", reqs_data["outsideControlQuality"])
+        oc_desc = str(oc.get("description") or reqs_data.get("outsideControlQuality") or "").strip()
+        if oc_desc:
+            build_text_block(out_el, "Description", oc_desc)
+        ctrl_el = ET.SubElement(out_el, oc_type)
+        if oc_type == "OutsideOrganizationControl":
+            build_organization(ctrl_el, oc.get("organization") or {}, is_nopriz=False)
+        rep = oc.get("representative") or {}
+        rep_el = ET.SubElement(ctrl_el, "Representative")
+        ET.SubElement(rep_el, "Surname").text = (rep.get("surname") or "Иванов").strip()
+        ET.SubElement(rep_el, "Name").text = (rep.get("name") or "Иван").strip()
+        if (rep.get("patronymic") or "").strip():
+            ET.SubElement(rep_el, "Patronymic").text = rep["patronymic"].strip()
+        if (rep.get("email") or "").strip():
+            ET.SubElement(rep_el, "Email").text = rep["email"].strip()
         
     build_text_block(reqs_el, "CompositionOrderTransfer", reqs_data.get("compositionOrderTransfer", "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A)."))
     

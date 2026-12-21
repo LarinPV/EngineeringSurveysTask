@@ -1107,9 +1107,86 @@
                             <label for="reqInsideControl">Внутренний контроль качества <span class="req">*</span></label>
                             <input type="text" id="reqInsideControl" class="form-control" value="осуществляется исполнителем инженерных изысканий" required>
                         </div>
-                        <div class="form-group">
-                            <label for="reqOutsideControl">Внешний контроль качества</label>
-                            <input type="text" id="reqOutsideControl" class="form-control" placeholder="Строительный контроль, технический надзор заказчика">
+                        <div class="form-group col-span-2">
+                            <label for="reqOutsideControlType">Внешний контроль качества</label>
+                            <select id="reqOutsideControlType" class="form-control">
+                                <option value="">Не требуется (не указывать в XML)</option>
+                                <option value="DeveloperControl">Силами Застройщика</option>
+                                <option value="TechnicalCustomerControl">Силами Технического заказчика</option>
+                                <option value="OutsideOrganizationControl">Силами сторонней организации</option>
+                            </select>
+                        </div>
+                        <div class="col-span-2" id="outsideControlDetails" style="display:none; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; background: #f8fafc;">
+                            <div class="form-group mb-3">
+                                <label for="reqOutsideControl">Описание (обоснование) внешнего контроля качества</label>
+                                <input type="text" id="reqOutsideControl" class="form-control" placeholder="Строительный контроль, технический надзор заказчика (необязательно)">
+                            </div>
+                            <div id="outsideControlOrgBlock" style="display:none; margin-bottom: 12px;">
+                                <h4 class="mb-2" style="font-size: 13px;"><i class="fa-solid fa-building"></i> Сторонняя организация внешнего контроля</h4>
+                                <div class="grid-2">
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgFullName">Полное наименование организации <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgFullName" class="form-control" placeholder='ООО "Стройконтроль"'>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgShortName">Сокращенное наименование</label>
+                                        <input type="text" id="reqOutsideOrgShortName" class="form-control" placeholder='ООО "Стройконтроль"'>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgInn">ИНН <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgInn" class="form-control" placeholder="10 или 12 цифр" maxlength="12">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgKpp">КПП <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgKpp" class="form-control" placeholder="9 цифр" maxlength="9">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgOgrn">ОГРН <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgOgrn" class="form-control" placeholder="13 или 15 цифр" maxlength="15">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgEmail">Email организации</label>
+                                        <input type="email" id="reqOutsideOrgEmail" class="form-control" placeholder="control@example.com">
+                                    </div>
+                                </div>
+                                <div class="grid-3 mt-2">
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgRegion">Субъект РФ <span class="req">*</span></label>
+                                        <select id="reqOutsideOrgRegion" class="form-control region-select"></select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgOktmoCode">Код ОКТМО <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgOktmoCode" class="form-control" placeholder="8 или 11 цифр">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="reqOutsideOrgOktmoName">Муниципальное образование по ОКТМО <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgOktmoName" class="form-control" placeholder="муниципальный округ Тверской">
+                                    </div>
+                                    <div class="form-group col-span-3">
+                                        <label for="reqOutsideOrgAddress">Адрес (местонахождение) <span class="req">*</span></label>
+                                        <input type="text" id="reqOutsideOrgAddress" class="form-control" placeholder="125009, г. Москва, ул. Примерная, д. 1">
+                                    </div>
+                                </div>
+                            </div>
+                            <h4 class="mb-2" style="font-size: 13px;"><i class="fa-solid fa-user-check"></i> Представитель, обеспечивающий внешний контроль качества</h4>
+                            <div class="grid-2">
+                                <div class="form-group">
+                                    <label for="reqOutsideRepSurname">Фамилия <span class="req">*</span></label>
+                                    <input type="text" id="reqOutsideRepSurname" class="form-control" placeholder="Иванов (кириллицей)">
+                                </div>
+                                <div class="form-group">
+                                    <label for="reqOutsideRepName">Имя <span class="req">*</span></label>
+                                    <input type="text" id="reqOutsideRepName" class="form-control" placeholder="Иван (кириллицей)">
+                                </div>
+                                <div class="form-group">
+                                    <label for="reqOutsideRepPatronymic">Отчество</label>
+                                    <input type="text" id="reqOutsideRepPatronymic" class="form-control" placeholder="Иванович (необязательно)">
+                                </div>
+                                <div class="form-group">
+                                    <label for="reqOutsideRepEmail">Email представителя</label>
+                                    <input type="email" id="reqOutsideRepEmail" class="form-control" placeholder="controller@example.com">
+                                </div>
+                            </div>
                         </div>
                         <div class="form-group col-span-2">
                             <label for="reqCompositionOrder">Состав, форма и формат предоставления результатов (отчета) <span class="req">*</span></label>
@@ -1427,11 +1504,11 @@
 
     <script src="./static/js/dictionaries.js?v=1.8"></script>
     <script src="./static/js/presets.js?v=1.9"></script>
-    <script src="./static/js/xml_builder.js?v=1.9"></script>
-    <script src="./static/js/xml_parser.js?v=1.10"></script>
+    <script src="./static/js/xml_builder.js?v=1.10"></script>
+    <script src="./static/js/xml_parser.js?v=1.11"></script>
     <script src="./static/js/preview_renderer.js?v=1.8"></script>
     <script src="./static/js/docx_importer.js?v=1.20"></script>
     <script src="./static/js/ai_importer.js?v=1.22"></script>
-    <script src="./static/js/app.js?v=1.30"></script>
+    <script src="./static/js/app.js?v=1.31"></script>
 </body>
 </html>

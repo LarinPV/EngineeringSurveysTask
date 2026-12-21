@@ -813,9 +813,30 @@ function buildCanonicalXml(data) {
 
     xml += `            <ControlQuality>\n`;
     xml += buildXmlTextBlock("InsideControlQuality", reqs.insideControlQuality || "осуществляется исполнителем инженерных изысканий", "                ") + "\n";
-    if (reqs.outsideControlQuality) {
+    const oc = reqs.outsideControl || {};
+    const ocType = String(oc.type || "").trim();
+    if (ocType === "DeveloperControl" || ocType === "TechnicalCustomerControl" || ocType === "OutsideOrganizationControl") {
         xml += `                <OutsideControlQuality>\n`;
-        xml += buildXmlTextBlock("Description", reqs.outsideControlQuality, "                    ") + "\n";
+        const ocDesc = String(oc.description || reqs.outsideControlQuality || "").trim();
+        if (ocDesc) {
+            xml += buildXmlTextBlock("Description", ocDesc, "                    ") + "\n";
+        }
+        xml += `                    <${ocType}>\n`;
+        if (ocType === "OutsideOrganizationControl") {
+            xml += buildXmlOrganization(oc.organization || {}, false, "                        ") + "\n";
+        }
+        const rep = oc.representative || {};
+        xml += `                        <Representative>\n`;
+        xml += `                            <Surname>${escapeXml((rep.surname || "Иванов").trim())}</Surname>\n`;
+        xml += `                            <Name>${escapeXml((rep.name || "Иван").trim())}</Name>\n`;
+        if ((rep.patronymic || "").trim()) {
+            xml += `                            <Patronymic>${escapeXml(rep.patronymic.trim())}</Patronymic>\n`;
+        }
+        if ((rep.email || "").trim()) {
+            xml += `                            <Email>${escapeXml(rep.email.trim())}</Email>\n`;
+        }
+        xml += `                        </Representative>\n`;
+        xml += `                    </${ocType}>\n`;
         xml += `                </OutsideControlQuality>\n`;
     }
     xml += `            </ControlQuality>\n`;

@@ -1021,6 +1021,28 @@ function collectFormData() {
             suggestions: document.getElementById("reqSuggestions").value.trim(),
             insideControlQuality: document.getElementById("reqInsideControl").value.trim(),
             outsideControlQuality: document.getElementById("reqOutsideControl").value.trim(),
+            outsideControl: {
+                type: document.getElementById("reqOutsideControlType")?.value || "",
+                description: document.getElementById("reqOutsideControl")?.value.trim() || "",
+                representative: {
+                    surname: document.getElementById("reqOutsideRepSurname")?.value.trim() || "",
+                    name: document.getElementById("reqOutsideRepName")?.value.trim() || "",
+                    patronymic: document.getElementById("reqOutsideRepPatronymic")?.value.trim() || "",
+                    email: document.getElementById("reqOutsideRepEmail")?.value.trim() || ""
+                },
+                organization: {
+                    fullName: document.getElementById("reqOutsideOrgFullName")?.value.trim() || "",
+                    abbreviatedName: document.getElementById("reqOutsideOrgShortName")?.value.trim() || "",
+                    inn: document.getElementById("reqOutsideOrgInn")?.value.trim() || "",
+                    kpp: document.getElementById("reqOutsideOrgKpp")?.value.trim() || "",
+                    ogrn: document.getElementById("reqOutsideOrgOgrn")?.value.trim() || "",
+                    email: document.getElementById("reqOutsideOrgEmail")?.value.trim() || "",
+                    regionCode: document.getElementById("reqOutsideOrgRegion")?.value || "77",
+                    oktmoCode: document.getElementById("reqOutsideOrgOktmoCode")?.value.trim() || "",
+                    oktmoName: document.getElementById("reqOutsideOrgOktmoName")?.value.trim() || "",
+                    note: document.getElementById("reqOutsideOrgAddress")?.value.trim() || ""
+                }
+            },
             compositionOrderTransfer: document.getElementById("reqCompositionOrder").value.trim(),
             modelFormat: document.getElementById("reqModelFormat").value.trim(),
             usedNorms: getListItems("usedNormsContainer")
@@ -1329,7 +1351,26 @@ function populateForm(data, shouldSaveDraft = false) {
         document.getElementById("reqForecast").value = r.forecast || "отсутствуют";
         document.getElementById("reqSuggestions").value = (r.suggestions !== undefined && r.suggestions !== "") ? r.suggestions : "-";
         document.getElementById("reqInsideControl").value = r.insideControlQuality || "осуществляется исполнителем инженерных изысканий";
-        document.getElementById("reqOutsideControl").value = r.outsideControlQuality || "";
+        const oc = r.outsideControl || {};
+        const ocType = oc.type || "";
+        toggleOutsideControlType(ocType);
+        document.getElementById("reqOutsideControl").value = oc.description || r.outsideControlQuality || "";
+        const ocRep = oc.representative || {};
+        if (document.getElementById("reqOutsideRepSurname")) document.getElementById("reqOutsideRepSurname").value = ocRep.surname || "";
+        if (document.getElementById("reqOutsideRepName")) document.getElementById("reqOutsideRepName").value = ocRep.name || "";
+        if (document.getElementById("reqOutsideRepPatronymic")) document.getElementById("reqOutsideRepPatronymic").value = ocRep.patronymic || "";
+        if (document.getElementById("reqOutsideRepEmail")) document.getElementById("reqOutsideRepEmail").value = ocRep.email || "";
+        const ocOrg = oc.organization || {};
+        if (document.getElementById("reqOutsideOrgFullName")) document.getElementById("reqOutsideOrgFullName").value = ocOrg.fullName || "";
+        if (document.getElementById("reqOutsideOrgShortName")) document.getElementById("reqOutsideOrgShortName").value = ocOrg.abbreviatedName || "";
+        if (document.getElementById("reqOutsideOrgInn")) document.getElementById("reqOutsideOrgInn").value = ocOrg.inn || "";
+        if (document.getElementById("reqOutsideOrgKpp")) document.getElementById("reqOutsideOrgKpp").value = ocOrg.kpp || "";
+        if (document.getElementById("reqOutsideOrgOgrn")) document.getElementById("reqOutsideOrgOgrn").value = ocOrg.ogrn || "";
+        if (document.getElementById("reqOutsideOrgEmail")) document.getElementById("reqOutsideOrgEmail").value = ocOrg.email || "";
+        if (document.getElementById("reqOutsideOrgRegion")) document.getElementById("reqOutsideOrgRegion").value = ocOrg.regionCode || "77";
+        if (document.getElementById("reqOutsideOrgOktmoCode")) document.getElementById("reqOutsideOrgOktmoCode").value = ocOrg.oktmoCode || "";
+        if (document.getElementById("reqOutsideOrgOktmoName")) document.getElementById("reqOutsideOrgOktmoName").value = ocOrg.oktmoName || "";
+        if (document.getElementById("reqOutsideOrgAddress")) document.getElementById("reqOutsideOrgAddress").value = ocOrg.note || "";
         document.getElementById("reqCompositionOrder").value = r.compositionOrderTransfer || "Технический отчет передается заказчику в 3-х печатных экземплярах и в электронном виде на CD-носителе (файлы в формате PDF/A).";
         document.getElementById("reqModelFormat").value = r.modelFormat || "не требуется";
 
@@ -1516,7 +1557,16 @@ function resetToBlank() {
     document.getElementById("reqForecast").value = "";
     document.getElementById("reqSuggestions").value = "";
     document.getElementById("reqInsideControl").value = "";
+    toggleOutsideControlType("");
     document.getElementById("reqOutsideControl").value = "";
+    ["reqOutsideRepSurname", "reqOutsideRepName", "reqOutsideRepPatronymic", "reqOutsideRepEmail",
+     "reqOutsideOrgFullName", "reqOutsideOrgShortName", "reqOutsideOrgInn", "reqOutsideOrgKpp",
+     "reqOutsideOrgOgrn", "reqOutsideOrgEmail", "reqOutsideOrgOktmoCode", "reqOutsideOrgOktmoName",
+     "reqOutsideOrgAddress"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+    });
+    if (document.getElementById("reqOutsideOrgRegion")) document.getElementById("reqOutsideOrgRegion").value = "77";
     document.getElementById("reqCompositionOrder").value = "";
     document.getElementById("reqModelFormat").value = "не требуется";
 
@@ -2970,6 +3020,27 @@ function validateLocally(data) {
     if (!reqs.insideControlQuality || !reqs.insideControlQuality.trim()) {
         errs.push("Раздел 9 (Требования): Не заполнен внутренний контроль качества");
     }
+    const oc = reqs.outsideControl || {};
+    if (oc.type && ["DeveloperControl", "TechnicalCustomerControl", "OutsideOrganizationControl"].includes(oc.type)) {
+        const ocRep = oc.representative || {};
+        const cyrRe = /^[а-яА-ЯёЁ\-\s]+$/;
+        if (!(ocRep.surname || "").trim()) {
+            errs.push("Раздел 9 (Внешний контроль качества): Не указана фамилия представителя");
+        } else if (!cyrRe.test(ocRep.surname.trim())) {
+            errs.push("Раздел 9 (Внешний контроль качества): Фамилия представителя должна быть указана кириллицей без точек");
+        }
+        if (!(ocRep.name || "").trim()) {
+            errs.push("Раздел 9 (Внешний контроль качества): Не указано имя представителя");
+        } else if (!cyrRe.test(ocRep.name.trim())) {
+            errs.push("Раздел 9 (Внешний контроль качества): Имя представителя должно быть указано кириллицей без точек");
+        }
+        if ((ocRep.patronymic || "").trim() && !cyrRe.test(ocRep.patronymic.trim())) {
+            errs.push("Раздел 9 (Внешний контроль качества): Отчество представителя должно быть указано кириллицей без точек");
+        }
+        if (oc.type === "OutsideOrganizationControl") {
+            validateOrgRequisites(oc.organization || {}, "Раздел 9 (Внешний контроль качества, организация)");
+        }
+    }
     if (!reqs.compositionOrderTransfer || !reqs.compositionOrderTransfer.trim()) {
         errs.push("Раздел 9 (Требования): Не заполнен состав и порядок передачи материалов отчета");
     }
@@ -3214,6 +3285,20 @@ function resolveErrorTarget(errText) {
 
     // Раздел 9 / Требования
     if (/раздел 9\b|требования|requirements/i.test(txt)) {
+        if (/внешний контроль|outsidecontrol/i.test(low)) {
+            if (/фамилия/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideRepSurname" };
+            if (/имя/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideRepName" };
+            if (/отчество/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideRepPatronymic" };
+            if (/наименование/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgFullName" };
+            if (/инн/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgInn" };
+            if (/кпп/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgKpp" };
+            if (/огрн/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgOgrn" };
+            if (/муниципальное образование/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgOktmoName" };
+            if (/октмо/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgOktmoCode" };
+            if (/регион|субъект/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgRegion" };
+            if (/адрес/i.test(low)) return { tabId: "tab-requirements", selector: "#reqOutsideOrgAddress" };
+            return { tabId: "tab-requirements", selector: "#reqOutsideControlType" };
+        }
         if (/точности/i.test(low)) return { tabId: "tab-requirements", selector: "#reqAccuracySecurity" };
         if (/прогноз/i.test(low)) return { tabId: "tab-requirements", selector: "#reqForecast" };
         if (/рекомендации|защит/i.test(low)) return { tabId: "tab-requirements", selector: "#reqSuggestions" };
@@ -4272,6 +4357,16 @@ function initAiSettingsModal() {
     });
 }
 
+function toggleOutsideControlType(val) {
+    const sel = document.getElementById("reqOutsideControlType");
+    if (sel && val !== undefined) sel.value = val;
+    const cur = sel ? sel.value : (val || "");
+    const details = document.getElementById("outsideControlDetails");
+    const orgBlock = document.getElementById("outsideControlOrgBlock");
+    if (details) details.style.display = cur ? "block" : "none";
+    if (orgBlock) orgBlock.style.display = cur === "OutsideOrganizationControl" ? "block" : "none";
+}
+
 function toggleAuthorEntityType(val) {
     const sel = document.getElementById("authorEntityType");
     if (sel && val) sel.value = val;
@@ -4306,6 +4401,11 @@ document.addEventListener("DOMContentLoaded", () => {
         triggerAutoSaveAndValidate();
     });
     toggleAuthorEntityType(document.getElementById("authorEntityType")?.value || "Organization");
+    document.getElementById("reqOutsideControlType")?.addEventListener("change", (e) => {
+        toggleOutsideControlType(e.target.value);
+        triggerAutoSaveAndValidate();
+    });
+    toggleOutsideControlType(document.getElementById("reqOutsideControlType")?.value || "");
     initAiSettingsModal();
     initEgrulButtons();
 });

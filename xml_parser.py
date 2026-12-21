@@ -576,7 +576,34 @@ def parse_xml(xml_content_or_path):
             data["requirements"]["forecast"] = get_text_block_value(reqs_el, "ForecastChangesNaturalConditions")
             data["requirements"]["suggestions"] = get_text_block_value(reqs_el, "SuggestionsRecommendation")
             data["requirements"]["insideControlQuality"] = get_text_block_value(reqs_el, "ControlQuality/InsideControlQuality")
-            data["requirements"]["outsideControlQuality"] = get_text_block_value(reqs_el, "ControlQuality/OutsideControlQuality/Description")
+            ocq_el = reqs_el.find("ControlQuality/OutsideControlQuality")
+            oc_desc = get_text_block_value(ocq_el, "Description") if ocq_el is not None else ""
+            data["requirements"]["outsideControlQuality"] = oc_desc
+            oc_obj = {
+                "type": "",
+                "description": oc_desc,
+                "representative": {"surname": "", "name": "", "patronymic": "", "email": ""},
+                "organization": {}
+            }
+            if ocq_el is not None:
+                for ctrl_tag in ("DeveloperControl", "TechnicalCustomerControl", "OutsideOrganizationControl"):
+                    ctrl_el = ocq_el.find(ctrl_tag)
+                    if ctrl_el is not None:
+                        oc_obj["type"] = ctrl_tag
+                        rep_el = ctrl_el.find("Representative")
+                        if rep_el is not None:
+                            oc_obj["representative"] = {
+                                "surname": get_text(rep_el, "Surname"),
+                                "name": get_text(rep_el, "Name"),
+                                "patronymic": get_text(rep_el, "Patronymic"),
+                                "email": get_text(rep_el, "Email"),
+                            }
+                        if ctrl_tag == "OutsideOrganizationControl":
+                            org_el = ctrl_el.find("Organization")
+                            if org_el is not None:
+                                oc_obj["organization"] = parse_organization(org_el)
+                        break
+            data["requirements"]["outsideControl"] = oc_obj
             data["requirements"]["compositionOrderTransfer"] = get_text_block_value(reqs_el, "CompositionOrderTransfer")
             data["requirements"]["modelFormat"] = get_text_block_value(reqs_el, "ModelFormat")
             

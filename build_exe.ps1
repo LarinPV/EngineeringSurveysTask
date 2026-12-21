@@ -3,7 +3,7 @@ $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RootDir
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " Сборщик TzMinstroy.exe (проверка зависимостей и сборка)" -ForegroundColor Cyan
+Write-Host " Сборщик EngineeringSurveysTask-01-00.exe (проверка зависимостей и сборка)" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -129,13 +129,13 @@ if ($PyCmd) {
     $pyArgsPrefix = if ($PyCmd -eq "py") { @("-3") } else { @() }
     $null = & $PyCmd @($pyArgsPrefix + @("-m", "PyInstaller", "--version")) 2>$null
     if ($LASTEXITCODE -eq 0) {
-        Write-Host "[OK]   PyInstaller найден — собираю автономный TzMinstroy.exe (без требований Python)..." -ForegroundColor Green
+        Write-Host "[OK]   PyInstaller найден — собираю автономный EngineeringSurveysTask-01-00.exe (без требований Python)..." -ForegroundColor Green
         $TmpPi = "$env:TEMP\tz_pyinstaller"
         if (Test-Path $TmpPi) { Remove-Item -Recurse -Force $TmpPi }
         New-Item -ItemType Directory -Path $TmpPi | Out-Null
         $icoArgs = if (Test-Path $IcoPath) { @("--icon", $IcoPath) } else { @() }
         & $PyCmd @($pyArgsPrefix + @(
-            "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "TzMinstroy"
+            "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "EngineeringSurveysTask-01-00"
         ) + $icoArgs + @(
             "--add-data", "$RootDir\index.html;.",
             "--add-data", "$RootDir\static;static",
@@ -153,9 +153,9 @@ if ($PyCmd) {
         ))
         $piExit = $LASTEXITCODE
         Remove-Item -Recurse -Force $TmpPi -ErrorAction SilentlyContinue
-        if ($piExit -eq 0 -and (Test-Path "$RootDir\TzMinstroy.exe")) {
-            Write-Host "`n[ГОТОВО] Собран автономный файл: $RootDir\TzMinstroy.exe" -ForegroundColor Green
-            Get-Item "$RootDir\TzMinstroy.exe" | Select-Object Name, Length, LastWriteTime
+        if ($piExit -eq 0 -and (Test-Path "$RootDir\EngineeringSurveysTask-01-00.exe")) {
+            Write-Host "`n[ГОТОВО] Собран автономный файл: $RootDir\EngineeringSurveysTask-01-00.exe" -ForegroundColor Green
+            Get-Item "$RootDir\EngineeringSurveysTask-01-00.exe" | Select-Object Name, Length, LastWriteTime
             exit 0
         }
         Write-Host "[WARN] PyInstaller завершился с кодом $piExit, переключаюсь на C# лаунчер." -ForegroundColor Yellow
@@ -178,7 +178,7 @@ if (Test-Path "$RootDir\EngineeringSurveysTask-01-00") { Copy-Item -Recurse "$Ro
 [System.IO.Compression.ZipFile]::CreateFromDirectory($Staging, $ZipPath)
 Remove-Item -Recurse -Force $Staging
 
-# 6. Компиляция C# лаунчера в TzMinstroy.exe
+# 6. Компиляция C# лаунчера в EngineeringSurveysTask-01-00.exe
 $CsPath = "$env:TEMP\TzMinstroyLauncher.cs"
 $CsCode = @'
 using System;
@@ -504,7 +504,7 @@ namespace TzMinstroyLauncher
 '@
 Set-Content -Path $CsPath -Value $CsCode -Encoding UTF8
 
-$OutExe = "$RootDir\TzMinstroy.exe"
+$OutExe = "$RootDir\EngineeringSurveysTask-01-00.exe"
 $cscArgs = @("/nologo", "/target:winexe", "/out:$OutExe", "/resource:$ZipPath,site_payload.zip",
     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
     "/reference:System.IO.Compression.dll", "/reference:System.IO.Compression.FileSystem.dll", $CsPath)

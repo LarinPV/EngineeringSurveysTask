@@ -641,7 +641,34 @@
                 data.requirements.forecast = getTextBlockValue(reqsEl, ":scope > ForecastChangesNaturalConditions");
                 data.requirements.suggestions = getTextBlockValue(reqsEl, ":scope > SuggestionsRecommendation");
                 data.requirements.insideControlQuality = getTextBlockValue(reqsEl, "ControlQuality > InsideControlQuality");
-                data.requirements.outsideControlQuality = getTextBlockValue(reqsEl, "ControlQuality > OutsideControlQuality > Description");
+                const ocqEl = reqsEl.querySelector("ControlQuality > OutsideControlQuality");
+                const ocDesc = ocqEl ? getTextBlockValue(ocqEl, ":scope > Description") : "";
+                data.requirements.outsideControlQuality = ocDesc;
+                const ocObj = { type: "", description: ocDesc, representative: { surname: "", name: "", patronymic: "", email: "" }, organization: {} };
+                if (ocqEl) {
+                    const ctrlTag = ["DeveloperControl", "TechnicalCustomerControl", "OutsideOrganizationControl"]
+                        .find(tag => ocqEl.querySelector(`:scope > ${tag}`));
+                    if (ctrlTag) {
+                        const ctrlEl = ocqEl.querySelector(`:scope > ${ctrlTag}`);
+                        ocObj.type = ctrlTag;
+                        const repEl = ctrlEl.querySelector(":scope > Representative");
+                        if (repEl) {
+                            ocObj.representative = {
+                                surname: getText(repEl, "Surname"),
+                                name: getText(repEl, "Name"),
+                                patronymic: getText(repEl, "Patronymic"),
+                                email: getText(repEl, "Email")
+                            };
+                        }
+                        if (ctrlTag === "OutsideOrganizationControl") {
+                            const orgEl = ctrlEl.querySelector(":scope > Organization");
+                            if (orgEl) {
+                                ocObj.organization = parseOrganization(orgEl);
+                            }
+                        }
+                    }
+                }
+                data.requirements.outsideControl = ocObj;
                 data.requirements.compositionOrderTransfer = getTextBlockValue(reqsEl, ":scope > CompositionOrderTransfer");
                 data.requirements.modelFormat = getTextBlockValue(reqsEl, ":scope > ModelFormat");
 
